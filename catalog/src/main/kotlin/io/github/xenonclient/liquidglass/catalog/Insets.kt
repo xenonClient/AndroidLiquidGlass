@@ -24,12 +24,22 @@ fun WindowInsets.systemBarsRect(includeCutout: Boolean = false): Rect {
     return rect
 }
 
-/** Calls [block] with the window insets now and whenever they change. */
+/**
+ * Calls [block] with the window insets now and whenever they change. Several blocks can be added
+ * to the same view; they run in the order they were added.
+ */
 fun View.onInsets(block: (WindowInsets) -> Unit) {
-    setOnApplyWindowInsetsListener { _, insets ->
-        block(insets)
-        insets
-    }
+    @Suppress("UNCHECKED_CAST")
+    val blocks = (getTag(InsetsTag) as? MutableList<(WindowInsets) -> Unit>)
+        ?: mutableListOf<(WindowInsets) -> Unit>().also { list ->
+            setTag(InsetsTag, list)
+            // A ViewGroup still dispatches the insets to its children after its listener.
+            setOnApplyWindowInsetsListener { _, insets ->
+                list.forEach { it(insets) }
+                insets
+            }
+        }
+    blocks += block
     if (isAttachedToWindow) requestApplyInsets() else addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) {
             v.removeOnAttachStateChangeListener(this)
@@ -39,6 +49,8 @@ fun View.onInsets(block: (WindowInsets) -> Unit) {
         override fun onViewDetachedFromWindow(v: View) = Unit
     })
 }
+
+private val InsetsTag = "liquidglass.catalog.insets".hashCode()
 
 @TargetApi(30)
 private object Insets30 {

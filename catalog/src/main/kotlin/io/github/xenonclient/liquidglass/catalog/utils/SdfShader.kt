@@ -23,7 +23,8 @@ class SdfShader(private val sdfBitmap: Bitmap) {
     /** `refractionHeight` defaults to 48 dp in pixels, `lightAngle` to 45 degrees. */
     fun BackdropEffectScope.apply(refractionHeight: Float = 48f * density, lightAngle: Float = 45f) {
         if (Build.VERSION.SDK_INT >= 33) {
-            Sdf33.apply(this, sdfTexture, width.toFloat(), height.toFloat(), refractionHeight, lightAngle)
+            // Not `width`/`height`: inside this extension they are the glass's (the scope's).
+            Sdf33.apply(this, sdfTexture, sdfBitmap.width.toFloat(), sdfBitmap.height.toFloat(), refractionHeight, lightAngle)
         }
     }
 

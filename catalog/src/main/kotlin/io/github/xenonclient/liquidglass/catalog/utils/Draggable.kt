@@ -43,11 +43,11 @@ class Draggable(
                 lastX = x
                 lastY = y
                 dragging = false
-                tracker?.addMovement(rawEvent(event))
+                tracker?.addRaw(event)
             }
 
             MotionEvent.ACTION_MOVE -> {
-                tracker?.addMovement(rawEvent(event))
+                tracker?.addRaw(event)
                 if (!dragging) {
                     val distance = if (vertical) abs(y - startY) else hypot(x - startX, y - startY)
                     if (distance > touchSlop) {
@@ -70,7 +70,7 @@ class Draggable(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val tracker = tracker
                 if (dragging && tracker != null) {
-                    tracker.addMovement(rawEvent(event))
+                    tracker.addRaw(event)
                     tracker.computeCurrentVelocity(1000)
                     onStopped(if (vertical) 0f else tracker.xVelocity, tracker.yVelocity)
                 }
@@ -81,9 +81,10 @@ class Draggable(
         }
     }
 
-    private fun rawEvent(event: MotionEvent): MotionEvent {
+    private fun VelocityTracker.addRaw(event: MotionEvent) {
         val copy = MotionEvent.obtain(event)
         copy.setLocation(event.rawX, event.rawY)
-        return copy
+        addMovement(copy)
+        copy.recycle()
     }
 }
