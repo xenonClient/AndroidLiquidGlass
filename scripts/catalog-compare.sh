@@ -126,7 +126,9 @@ gfx() {
         /^50th percentile/ { p50 = $3 }
         /^90th percentile/ { p90 = $3 }
         /^99th percentile/ { p99 = $3 }
-        END { print "frames=" total " janky=" janky " p50=" p50 " p90=" p90 " p99=" p99 }'
+        /^50th gpu percentile/ { g50 = $4 }
+        /^90th gpu percentile/ { g90 = $4 }
+        END { print "frames=" total " janky=" janky " p50=" p50 " p90=" p90 " p99=" p99 " gpu50=" g50 " gpu90=" g90 }'
 }
 
 echo "$STATES" | while IFS='|' read -r state destination tap scroll action; do
