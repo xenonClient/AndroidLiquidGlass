@@ -196,9 +196,8 @@ fun createProgressiveBlur(activity: MainActivity): View {
     }""",
                 "content"
             ) {
-                setFloatUniform("size", width, height)
-                setColorUniform("tint", tintColor)
-                setFloatUniform("tintIntensity", 0.8f)
+                // The block only runs on API 33+ (runtimeShaderEffect returns early below it).
+                AlphaMask33.setUniforms(this, width, height, tintColor)
             }
         }
         glass.addView(activity.text("alpha-masked progressive blur", contentColor, 16f), frameParams(WRAP, WRAP, Gravity.CENTER))
@@ -292,4 +291,13 @@ fun createLazyScrollContainer(activity: MainActivity): View = BackdropDemoScaffo
         }
     }
     container.addView(list, frameParams(MATCH, MATCH))
+}
+
+@android.annotation.TargetApi(33)
+private object AlphaMask33 {
+    fun setUniforms(shader: android.graphics.RuntimeShader, width: Float, height: Float, tint: Int) {
+        shader.setFloatUniform("size", width, height)
+        shader.setColorUniform("tint", tint)
+        shader.setFloatUniform("tintIntensity", 0.8f)
+    }
 }
