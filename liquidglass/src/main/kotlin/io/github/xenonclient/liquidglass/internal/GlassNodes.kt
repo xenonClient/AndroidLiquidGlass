@@ -33,6 +33,11 @@ internal class GlassNodes {
         setHasOverlappingRendering(true)
     }
 
+    /** The exported backdrop; created when a glass first reads it. */
+    val export: RenderNode by lazy(LazyThreadSafetyMode.NONE) {
+        RenderNode("LiquidGlassExport").apply { clipToBounds = false }
+    }
+
     private val androidOutline = Outline()
 
     /** True when the outline cannot clip (a path below API 33) and the canvas clips instead. */
@@ -68,6 +73,7 @@ internal class GlassNodes {
     fun discard() {
         clip.discardDisplayList()
         effect.discardDisplayList()
+        export.discardDisplayList()
     }
 
     fun discardEffect() {

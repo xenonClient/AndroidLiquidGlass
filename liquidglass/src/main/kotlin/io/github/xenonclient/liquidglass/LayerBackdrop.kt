@@ -1,24 +1,50 @@
 package io.github.xenonclient.liquidglass
 
 import android.graphics.Matrix
+import android.graphics.RenderNode
+import android.os.Build
 import android.view.View
+import androidx.annotation.RequiresApi
 import io.github.xenonclient.liquidglass.internal.LayerBackdropApi29
 import io.github.xenonclient.liquidglass.internal.isRenderNodeSupported
-import io.github.xenonclient.liquidglass.internal.isSelfOrDescendant
 
 /**
- * A backdrop that shows what a source container draws. Obtain it from
- * [BackdropSourceLayout.backdrop] or [BackdropSourceDelegate.backdrop].
+ * Where a [LayerBackdrop] gets its display list: a source container, or a glass exporting its own
+ * drawing.
+ */
+internal interface LayerSource {
+
+    /** The view whose coordinates the node is recorded in (unscrolled view coordinates). */
+    val owner: View
+
+    /** Incremented whenever the content may have changed. Used by the API 31 workaround. */
+    val damageGeneration: Int
+
+    /** The node to draw, recorded if HWUI dropped it, or `null` if there is nothing to draw yet. */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun obtainNode(): RenderNode?
+
+    /** Returns `true` if [glass] drawing this source would make the source contain itself. */
+    fun isCycle(glass: View): Boolean
+
+    fun cycleMessage(glass: View): String
+}
+
+/**
+ * A backdrop that shows a display list recorded by another view: what a source container draws
+ * ([BackdropSourceLayout.backdrop], [BackdropSourceDelegate.backdrop]), or what a glass exports
+ * ([LiquidGlassLayout.exportedBackdrop], [LiquidGlassDelegate.exportedBackdrop]).
  *
- * The glass draws the source's display list by reference, so the glass does not re-record when the
- * source's content changes. It does re-record when the glass or the source moves.
+ * The glass draws that display list by reference, so the glass does not re-record when the
+ * content changes. It does re-record when the glass or the owner moves.
  *
- * A glass must not be inside the source it shows; see [canServe].
+ * A glass must not create a cycle; see [canServe].
  */
 class LayerBackdrop internal constructor(
-    internal val owner: View,
-    private val source: BackdropSourceDelegate
+    internal val source: LayerSource
 ) : Backdrop {
+
+    internal val owner: View get() = source.owner
 
     override val isCoordinatesDependent: Boolean = true
 
@@ -28,35 +54,23 @@ class LayerBackdrop internal constructor(
         val canvas = scope.canvas
         if (!isRenderNodeSupported() || !canvas.isHardwareAccelerated) return
         val glass = scope.glass
-        check(canServe(glass)) { cycleMessage(glass) }
-        val nodes = source.nodes ?: return
+        check(canServe(glass)) { source.cycleMessage(glass) }
+        val owner = owner
         if (!owner.isAttachedToWindow) return
+        val node = source.obtainNode() ?: return
 
-        nodes.ensureBackdropRecorded(owner.width, owner.height, source.onDraw)
         LayerBackdropApi29.sourceToGlass(owner, glass, matrix)
-        LayerBackdropApi29.draw(nodes, canvas, matrix)
+        LayerBackdropApi29.draw(node, canvas, matrix)
     }
-
-    /** Returns `false` if [glass] is the source container itself or inside it. */
-    override fun canServe(glass: View): Boolean = !isSelfOrDescendant(glass, owner)
 
     /**
-     * Fills [out] with the matrix [drawBackdrop] would use for [glass] now. Returns `false` (and
-     * leaves [out] untouched) when the backdrop would not be drawn.
+     * For a source container: `false` if [glass] is the container or inside it. For an exported
+     * backdrop: `false` if [glass] is the exporting glass itself, or cannot serve that glass's own
+     * backdrop. Descendants of the exporting glass are fine: the export does not contain children.
      */
-    internal fun computeTransform(glass: View, out: Matrix): Boolean {
-        if (!isRenderNodeSupported() || !owner.isAttachedToWindow) return false
-        LayerBackdropApi29.sourceToGlass(owner, glass, out)
-        return true
-    }
+    override fun canServe(glass: View): Boolean = !source.isCycle(glass)
 
-    /** Incremented whenever the source content may have changed. Used by the API 31 workaround. */
     internal val damageGeneration: Int get() = source.damageGeneration
-
-    internal fun cycleMessage(glass: View): String =
-        "Glass $glass is $owner or inside it, so it cannot show this backdrop: drawing it would make " +
-                "the source record itself. Put the glass outside the source container, or check " +
-                "Backdrop.canServe(glass) and use emptyBackdrop() instead."
 
     override fun toString(): String = "LayerBackdrop(owner=$owner)"
 }

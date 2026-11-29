@@ -113,10 +113,10 @@ internal object LayerBackdropApi29 {
         glass.transformMatrixToLocal(out)
     }
 
-    fun draw(nodes: SourceNodes, canvas: Canvas, matrix: Matrix) {
+    fun draw(node: RenderNode, canvas: Canvas, matrix: Matrix) {
         val count = canvas.save()
         canvas.concat(matrix)
-        canvas.drawRenderNode(nodes.backdrop)
+        canvas.drawRenderNode(node)
         canvas.restoreToCount(count)
     }
 }

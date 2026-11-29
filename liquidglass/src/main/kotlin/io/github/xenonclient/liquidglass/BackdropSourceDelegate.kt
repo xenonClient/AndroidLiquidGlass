@@ -1,10 +1,14 @@
 package io.github.xenonclient.liquidglass
 
 import android.graphics.Canvas
+import android.graphics.RenderNode
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import io.github.xenonclient.liquidglass.internal.SourceNodes
+import androidx.annotation.RequiresApi
 import io.github.xenonclient.liquidglass.internal.isRenderNodeSupported
+import io.github.xenonclient.liquidglass.internal.isSelfOrDescendant
 
 /**
  * Makes [host] record what it draws so that glasses outside it can show it through [backdrop].
@@ -41,7 +45,25 @@ class BackdropSourceDelegate(private val host: ViewGroup) {
 
     internal val nodes: SourceNodes? = if (isRenderNodeSupported()) SourceNodes() else null
 
-    val backdrop: LayerBackdrop = LayerBackdrop(host, this)
+    val backdrop: LayerBackdrop = LayerBackdrop(object : LayerSource {
+        override val owner: View get() = host
+
+        override val damageGeneration: Int get() = this@BackdropSourceDelegate.damageGeneration
+
+        @RequiresApi(Build.VERSION_CODES.Q)
+        override fun obtainNode(): RenderNode? {
+            val nodes = nodes ?: return null
+            nodes.ensureBackdropRecorded(host.width, host.height, onDraw)
+            return nodes.backdrop
+        }
+
+        override fun isCycle(glass: View): Boolean = isSelfOrDescendant(glass, host)
+
+        override fun cycleMessage(glass: View): String =
+            "Glass $glass is $host or inside it, so it cannot show this backdrop: drawing it would " +
+                    "make the source record itself. Put the glass outside the source container, or " +
+                    "check Backdrop.canServe(glass) and use emptyBackdrop() instead."
+    })
 
     /**
      * Wraps what glasses see. Call `drawContent` to draw the host's content. Corresponds to

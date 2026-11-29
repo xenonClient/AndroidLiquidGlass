@@ -2,9 +2,11 @@ package io.github.xenonclient.liquidglass
 
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.RenderNode
 import android.os.Build
 import android.view.View
 import android.view.ViewTreeObserver
+import androidx.annotation.RequiresApi
 import io.github.xenonclient.liquidglass.highlight.Highlight
 import io.github.xenonclient.liquidglass.internal.Decorations
 import io.github.xenonclient.liquidglass.internal.GlassEffectApi31
@@ -174,9 +176,71 @@ class LiquidGlassDelegate(private val host: View) {
     private var effectsDirty = true
     private var padding = 0f
 
-    private val recordedTransform = Matrix()
-    private val currentTransform = Matrix()
+    private val trackedLayers = ArrayList<LayerBackdrop>()
+    private val trackingMatrix = Matrix()
+    private val matrixValues = FloatArray(9)
+    private var recordedState = FloatArray(0)
+    private var currentState = FloatArray(0)
     private var hasRecordedTransform = false
+
+    private var recordedWidth = -1
+    private var recordedHeight = -1
+    private var exportRequested = false
+    private var isCheckingCycle = false
+
+    /** Number of times the exported backdrop was recorded. For tests. */
+    internal var exportRecordCount: Int = 0
+        private set
+
+    private val exportSource = object : LayerSource {
+
+        override val owner: View get() = host
+
+        override val damageGeneration: Int get() = exportRecordCount + layersDamageGeneration()
+
+        @RequiresApi(Build.VERSION_CODES.Q)
+        override fun obtainNode(): RenderNode? {
+            val nodes = nodes ?: return null
+            if (!exportRequested) {
+                exportRequested = true
+                host.invalidate()
+            }
+            // Only readers reference the export, so HWUI drops it when none is drawn (F22).
+            if (!nodes.export.hasDisplayList() && recordedWidth >= 0) recordExport(nodes)
+            return nodes.export
+        }
+
+        override fun isCycle(glass: View): Boolean {
+            if (glass === host) return true
+            // Reached again while checking: exports that show each other.
+            if (isCheckingCycle) return true
+            isCheckingCycle = true
+            try {
+                return !backdrop.canServe(glass)
+            } finally {
+                isCheckingCycle = false
+            }
+        }
+
+        override fun cycleMessage(glass: View): String =
+            if (glass === host) {
+                "Glass $host cannot show its own exportedBackdrop: the export contains what the " +
+                        "glass shows. Use another backdrop for this glass."
+            } else {
+                "Glass $glass cannot show the backdrop exported by $host: that backdrop contains " +
+                        "$host's own backdrop, which $glass cannot show without a cycle."
+            }
+    }
+
+    /**
+     * What this glass draws, without the host's own drawing: [onDrawBehind], the backdrop with
+     * effects, [onDrawSurface] and [onDrawFront], unclipped. Use it as another glass's [backdrop]
+     * to stack glass on glass. The original's `exportedBackdrop`.
+     *
+     * The glass records it from the first time a glass draws it. Because it does not contain the
+     * host's children, a glass inside this host can use it. This glass itself cannot.
+     */
+    val exportedBackdrop: LayerBackdrop by lazy(LazyThreadSafetyMode.NONE) { LayerBackdrop(exportSource) }
 
     private var observer: ViewTreeObserver? = null
     private val preDrawListener = ViewTreeObserver.OnPreDrawListener {
@@ -227,10 +291,12 @@ class LiquidGlassDelegate(private val host: View) {
         effectScope.reset()
         effectsDirty = true
         hasRecordedTransform = false
+        recordedWidth = -1
+        recordedHeight = -1
     }
 
     fun draw(canvas: Canvas, superDraw: (Canvas) -> Unit) {
-        hasRecordedTransform = computeTransform(recordedTransform)
+        hasRecordedTransform = computeTrackingState(recordedState)?.also { recordedState = it } != null
 
         val nodes = nodes
         if (nodes == null || !isRenderNodeSupported() || !canvas.isHardwareAccelerated) {
@@ -275,6 +341,9 @@ class LiquidGlassDelegate(private val host: View) {
         } finally {
             clip.endRecording()
         }
+        recordedWidth = width
+        recordedHeight = height
+        if (exportRequested) recordExport(nodes)
 
         // The view system translated the canvas by the host's scroll; the nodes are recorded in
         // unscrolled view coordinates.
@@ -302,6 +371,28 @@ class LiquidGlassDelegate(private val host: View) {
             decorations.drawInnerShadow(canvas, innerShadow, outline, w, h, density)
         }
         canvas.restoreToCount(count)
+    }
+
+    // DrawBackdropModifier.kt:327~334: onDrawBehind, the backdrop layer, onDrawSurface and
+    // onDrawFront, without the content and without the clip.
+    private fun recordExport(nodes: GlassNodes) {
+        if (!isRenderNodeSupported()) return
+        val width = recordedWidth
+        val height = recordedHeight
+        val export = nodes.export
+        export.setPosition(0, 0, width, height)
+        val canvas = export.beginRecording(width, height)
+        try {
+            onDrawBehind?.invoke(canvas)
+            if (backdrop !== EmptyBackdrop && nodes.effect.hasDisplayList()) {
+                canvas.drawRenderNode(nodes.effect)
+            }
+            onDrawSurface?.invoke(canvas)
+            onDrawFront?.invoke(canvas)
+        } finally {
+            export.endRecording()
+        }
+        exportRecordCount++
     }
 
     /**
@@ -424,28 +515,65 @@ class LiquidGlassDelegate(private val host: View) {
     }
 
     /**
-     * Fills [out] with what decides where the backdrop lands in the glass: for a [LayerBackdrop],
-     * the source-to-glass matrix (F17); for any other coordinate-dependent backdrop, the glass's
-     * global matrix. Returns `false` if there is nothing to track.
+     * What decides where the backdrop lands in the glass: the glass's global matrix and, for each
+     * [LayerBackdrop] in the backdrop, whether its owner is attached and the owner's global matrix
+     * (F17). Returns `null` if there is nothing to track; otherwise [buffer] or a new array.
      */
-    private fun computeTransform(out: Matrix): Boolean {
+    private fun computeTrackingState(buffer: FloatArray): FloatArray? {
         val backdrop = backdrop
-        if (!backdrop.isCoordinatesDependent || !isRenderNodeSupported()) return false
-        if (backdrop is LayerBackdrop) return backdrop.computeTransform(host, out)
-        GlassNodes.transformToGlobal(host, out)
-        return true
+        if (!backdrop.isCoordinatesDependent || !isRenderNodeSupported()) return null
+        val layers = trackedLayers
+        layers.clear()
+        collectLayers(backdrop, layers)
+        val size = 9 + layers.size * 10
+        val out = if (buffer.size == size) buffer else FloatArray(size)
+        GlassNodes.transformToGlobal(host, trackingMatrix)
+        trackingMatrix.getValues(matrixValues)
+        matrixValues.copyInto(out, 0)
+        var index = 9
+        for (layer in layers) {
+            val owner = layer.owner
+            if (owner.isAttachedToWindow) {
+                out[index] = 1f
+                GlassNodes.transformToGlobal(owner, trackingMatrix)
+                trackingMatrix.getValues(matrixValues)
+                matrixValues.copyInto(out, index + 1)
+            } else {
+                out.fill(0f, index, index + 10)
+            }
+            index += 10
+        }
+        layers.clear()
+        return out
+    }
+
+    private fun layersDamageGeneration(): Int {
+        val layers = trackedLayers
+        layers.clear()
+        collectLayers(backdrop, layers)
+        var sum = 0
+        for (layer in layers) sum += layer.damageGeneration
+        layers.clear()
+        return sum
+    }
+
+    private fun hasLayers(): Boolean {
+        val layers = trackedLayers
+        layers.clear()
+        collectLayers(backdrop, layers)
+        return layers.isNotEmpty().also { layers.clear() }
     }
 
     private fun onPreDraw() {
         val backdrop = backdrop
 
-        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.S && backdrop is LayerBackdrop) {
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.S && hasLayers()) {
             // API 31 workaround (F21): the effect layer can keep showing stale content because
             // the filter cache ignores changes inside the layer. Fixed by HWUI commit f49068f09485
             // ("Fix aggressive caching of RenderNode snapshot"), shipped from android12-qpr1 and
             // API 32. Like Dimezis/BlurView 3.2.0, rebuild the RenderEffect object after the source
             // changes so the cache is dropped. Not verified on a device: only API 33 was available.
-            val generation = backdrop.damageGeneration
+            val generation = layersDamageGeneration()
             if (generation != seenDamageGeneration) {
                 seenDamageGeneration = generation
                 if (effectScope.width > 0f) updateEffects()
@@ -453,9 +581,10 @@ class LiquidGlassDelegate(private val host: View) {
         }
 
         if (backdrop.isCoordinatesDependent) {
-            val hasTransform = computeTransform(currentTransform)
-            if (hasTransform != hasRecordedTransform ||
-                (hasTransform && currentTransform != recordedTransform)
+            val current = computeTrackingState(currentState)
+            if (current != null) currentState = current
+            if ((current != null) != hasRecordedTransform ||
+                (current != null && !current.contentEquals(recordedState))
             ) {
                 host.invalidate()
             }
@@ -466,7 +595,7 @@ class LiquidGlassDelegate(private val host: View) {
         val backdrop = backdrop
         val needed = host.isAttachedToWindow && (
                 backdrop.isCoordinatesDependent ||
-                        (Build.VERSION.SDK_INT == Build.VERSION_CODES.S && backdrop is LayerBackdrop)
+                        (Build.VERSION.SDK_INT == Build.VERSION_CODES.S && hasLayers())
                 )
         if (needed) {
             if (observer == null) {
@@ -491,7 +620,7 @@ class LiquidGlassDelegate(private val host: View) {
 
     private fun cycleMessage(backdrop: Backdrop): String =
         if (backdrop is LayerBackdrop) {
-            backdrop.cycleMessage(host)
+            backdrop.source.cycleMessage(host)
         } else {
             "$backdrop cannot be drawn by glass $host (Backdrop.canServe returned false). " +
                     "Use emptyBackdrop() for this glass instead."

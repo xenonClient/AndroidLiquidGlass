@@ -54,6 +54,9 @@ open class LiquidGlassLayout @JvmOverloads constructor(
     /** See [LiquidGlassDelegate.innerShadow]. */
     var innerShadow: InnerShadow? by delegate::innerShadow
 
+    /** See [LiquidGlassDelegate.exportedBackdrop]. */
+    val exportedBackdrop: LayerBackdrop get() = delegate.exportedBackdrop
+
     /** See [LiquidGlassDelegate.onDrawBehind]. */
     var onDrawBehind: ((canvas: Canvas) -> Unit)? by delegate::onDrawBehind
 
