@@ -355,7 +355,7 @@ private fun continuousCurvatureRoundedRectanglePath(
     }
 }
 
-// Same semantics as androidx.compose.ui.util.fastCoerceIn for Double.
+// Same semantics as fastCoerceIn for Double in Compose ui-util.
 private fun Double.fastCoerceIn(minimumValue: Double, maximumValue: Double): Double {
     var value = this
     if (value < minimumValue) value = minimumValue
@@ -363,7 +363,7 @@ private fun Double.fastCoerceIn(minimumValue: Double, maximumValue: Double): Dou
     return value
 }
 
-// Same semantics as androidx.compose.ui.util.fastCoerceIn for Float.
+// Same semantics as fastCoerceIn for Float in Compose ui-util.
 internal fun Float.fastCoerceIn(minimumValue: Float, maximumValue: Float): Float {
     var value = this
     if (value < minimumValue) value = minimumValue

@@ -100,7 +100,7 @@ private object LensApi33 {
     }
 }
 
-// Same semantics as androidx.compose.ui.util.fastCoerceAtLeast.
+// Same semantics as fastCoerceAtLeast in Compose ui-util.
 private fun Float.coerceAtLeastFast(minimumValue: Float): Float =
     if (this < minimumValue) minimumValue else this
 
