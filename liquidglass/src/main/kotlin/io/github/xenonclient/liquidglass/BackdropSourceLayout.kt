@@ -18,7 +18,7 @@ open class BackdropSourceLayout @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : FrameLayout(context, attrs) {
 
-    private val delegate = BackdropSourceDelegate(this)
+    internal val delegate = BackdropSourceDelegate(this)
 
     val backdrop: LayerBackdrop get() = delegate.backdrop
 
