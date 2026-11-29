@@ -60,6 +60,8 @@ fun Context.row(spacing: Float = 0f, gravity: Int = Gravity.NO_GRAVITY): LinearL
     }
 
 /** `BasicText` with a `TextStyle(color, size.sp, weight)`. */
+// WrongConstant: lint expects LineBreaker's constants (API 29). Layout's (API 23) have the same values.
+@android.annotation.SuppressLint("WrongConstant")
 fun Context.text(value: String, color: Int, sizeSp: Float, weight: Int = 400): TextView =
     TextView(this).apply {
         text = value
