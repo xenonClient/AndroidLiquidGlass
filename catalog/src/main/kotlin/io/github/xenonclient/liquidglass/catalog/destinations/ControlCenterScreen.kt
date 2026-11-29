@@ -196,30 +196,34 @@ fun createControlCenter(activity: MainActivity): View {
         bigTile.addView(inner, frameParams(MATCH, MATCH).apply {
             setMargins(activity.dpi(itemSpacing), activity.dpi(itemSpacing), activity.dpi(itemSpacing), activity.dpi(itemSpacing))
         })
-        column.addView(rowOf(bigTile to (itemTwoSpanSize to itemTwoSpanSize), glass() to (itemTwoSpanSize to itemTwoSpanSize)))
+        // Rows are as wide as their content, so that the column centers them.
+        column.addView(
+            rowOf(bigTile to (itemTwoSpanSize to itemTwoSpanSize), glass() to (itemTwoSpanSize to itemTwoSpanSize)),
+            linearParams(WRAP, WRAP)
+        )
         column.addView(spacer(32f))
 
         // Row 2.
         val leftColumn = activity.column()
-        leftColumn.addView(rowOf(item(true) to (itemSize to itemSize), item(true) to (itemSize to itemSize)))
+        leftColumn.addView(rowOf(item(true) to (itemSize to itemSize), item(true) to (itemSize to itemSize)), linearParams(WRAP, WRAP))
         leftColumn.addView(spacer(16f))
         leftColumn.addView(glass(withSurface = false), linearParams(activity.dpi(itemTwoSpanSize), activity.dpi(itemSize)))
         val rightRow = rowOf(glass() to (itemSize to itemTwoSpanSize), glass() to (itemSize to itemTwoSpanSize))
         column.addView(activity.row(spacing = itemSpacing, gravity = Gravity.CENTER).apply {
             addView(leftColumn, linearParams(WRAP, WRAP))
             addView(rightRow, linearParams(WRAP, WRAP))
-        })
+        }, linearParams(WRAP, WRAP))
         column.addView(spacer(32f))
 
         // Row 3.
         val rightColumn = activity.column()
-        rightColumn.addView(rowOf(item(true) to (itemSize to itemSize), item(true) to (itemSize to itemSize)))
+        rightColumn.addView(rowOf(item(true) to (itemSize to itemSize), item(true) to (itemSize to itemSize)), linearParams(WRAP, WRAP))
         rightColumn.addView(spacer(16f))
-        rightColumn.addView(rowOf(item(true) to (itemSize to itemSize)))
+        rightColumn.addView(rowOf(item(true) to (itemSize to itemSize)), linearParams(WRAP, WRAP))
         column.addView(activity.row(spacing = itemSpacing, gravity = Gravity.CENTER_VERTICAL).apply {
             addView(glass(), linearParams(activity.dpi(itemTwoSpanSize), activity.dpi(itemTwoSpanSize)))
             addView(rightColumn, linearParams(WRAP, WRAP))
-        })
+        }, linearParams(WRAP, WRAP))
 
         glasses.forEach { it.backdrop = backdrop }
         container.addView(column, frameParams(MATCH, MATCH))
