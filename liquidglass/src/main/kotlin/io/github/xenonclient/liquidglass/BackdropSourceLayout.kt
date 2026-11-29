@@ -29,6 +29,8 @@ open class BackdropSourceLayout @JvmOverloads constructor(
 
     override fun dispatchDraw(canvas: Canvas) = delegate.dispatchDraw(canvas) { super.dispatchDraw(it) }
 
+    override fun onDrawForeground(canvas: Canvas) = delegate.onDrawForeground(canvas) { super.onDrawForeground(it) }
+
     override fun onDescendantInvalidated(child: View, target: View) {
         super.onDescendantInvalidated(child, target)
         delegate.onDescendantInvalidated()

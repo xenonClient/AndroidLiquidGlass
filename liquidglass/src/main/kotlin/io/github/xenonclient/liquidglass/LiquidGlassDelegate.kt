@@ -22,13 +22,20 @@ import io.github.xenonclient.liquidglass.shapes.resolveShapeOutline
  *
  * ```
  * override fun draw(canvas: Canvas) = delegate.draw(canvas) { super.draw(it) }
+ * override fun onDrawForeground(canvas: Canvas) = delegate.onDrawForeground(canvas) { super.onDrawForeground(it) }
  * override fun onAttachedToWindow() { super.onAttachedToWindow(); delegate.onAttachedToWindow() }
  * override fun onDetachedFromWindow() { super.onDetachedFromWindow(); delegate.onDetachedFromWindow() }
  * ```
  *
  * Drawing order, bottom to top, all clipped to [shape]: [onDrawBehind], the backdrop with
  * [effects] applied ([onDrawBackdrop] wraps it), [onDrawSurface], the host's own drawing
- * (background, content, children, foreground), [onDrawFront].
+ * (background, content, children), [onDrawFront], and the host's foreground.
+ *
+ * The foreground comes last because it is drawn outside the clip layer, on the host's own canvas,
+ * clipped to [shape] there. A `RenderNode` created by an app has no animation host, and Android
+ * 12+ ripples recorded into one never animate, so a foreground `RippleDrawable` recorded with the
+ * rest would stay invisible. A host that does not forward `onDrawForeground` gets its foreground
+ * recorded with the rest, under [onDrawFront].
  *
  * What each API level draws:
  * - 33 and up: everything.
@@ -139,6 +146,9 @@ class LiquidGlassDelegate(private val host: View) {
 
     private var seenDamageGeneration = 0
 
+    private var isRecordingHost = false
+    private var pendingForeground: ((Canvas) -> Unit)? = null
+
     /** Number of times the effect layer was recorded. For tests. */
     internal var backdropRecordCount: Int = 0
         private set
@@ -211,7 +221,12 @@ class LiquidGlassDelegate(private val host: View) {
             onDrawBehind?.invoke(clipCanvas)
             if (hasBackdrop) drawBackdropLayer(nodes, clipCanvas, width, height)
             onDrawSurface?.invoke(clipCanvas)
-            drawHost(clipCanvas, scrollX, scrollY, superDraw)
+            isRecordingHost = true
+            try {
+                drawHost(clipCanvas, scrollX, scrollY, superDraw)
+            } finally {
+                isRecordingHost = false
+            }
             onDrawFront?.invoke(clipCanvas)
         } finally {
             clip.endRecording()
@@ -222,6 +237,35 @@ class LiquidGlassDelegate(private val host: View) {
         // Step 20 draws the shadow here, under the clip layer.
         GlassNodes.drawNode(canvas, clip, scrollX, scrollY)
         // Step 20 draws the highlight and the inner shadow here, over the clip layer.
+
+        drawPendingForeground(canvas, width, height, scrollX, scrollY)
+    }
+
+    /**
+     * Defers the host's foreground while [draw] records the host into the clip layer, then draws
+     * it on the canvas the view system passed to [draw], clipped to [shape].
+     */
+    fun onDrawForeground(canvas: Canvas, superOnDrawForeground: (Canvas) -> Unit) {
+        if (isRecordingHost) {
+            pendingForeground = superOnDrawForeground
+        } else {
+            superOnDrawForeground(canvas)
+        }
+    }
+
+    private fun drawPendingForeground(canvas: Canvas, width: Int, height: Int, scrollX: Float, scrollY: Float) {
+        val foreground = pendingForeground ?: return
+        pendingForeground = null
+        val count = canvas.save()
+        canvas.translate(scrollX, scrollY)
+        if (outline.kind == ShapeOutline.KIND_RECTANGLE) {
+            canvas.clipRect(0, 0, width, height)
+        } else {
+            canvas.clipPath(outline.path)
+        }
+        canvas.translate(-scrollX, -scrollY)
+        foreground(canvas)
+        canvas.restoreToCount(count)
     }
 
     // DrawBackdropModifier.drawBackdropLayer: record size + 2 * padding, translate by padding,

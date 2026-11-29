@@ -54,6 +54,8 @@ open class LiquidGlassLayout @JvmOverloads constructor(
 
     override fun draw(canvas: Canvas) = delegate.draw(canvas) { super.draw(it) }
 
+    override fun onDrawForeground(canvas: Canvas) = delegate.onDrawForeground(canvas) { super.onDrawForeground(it) }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         delegate.onAttachedToWindow()

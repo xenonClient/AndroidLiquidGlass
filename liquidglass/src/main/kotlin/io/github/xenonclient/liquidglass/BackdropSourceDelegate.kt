@@ -9,17 +9,23 @@ import io.github.xenonclient.liquidglass.internal.isRenderNodeSupported
 /**
  * Makes [host] record what it draws so that glasses outside it can show it through [backdrop].
  *
- * The host forwards three calls and does nothing else:
+ * The host forwards these calls and does nothing else:
  *
  * ```
  * override fun draw(canvas: Canvas) = delegate.draw(canvas) { super.draw(it) }
  * override fun dispatchDraw(canvas: Canvas) = delegate.dispatchDraw(canvas) { super.dispatchDraw(it) }
+ * override fun onDrawForeground(canvas: Canvas) = delegate.onDrawForeground(canvas) { super.onDrawForeground(it) }
  * override fun onDetachedFromWindow() { super.onDetachedFromWindow(); delegate.onDetachedFromWindow() }
  * ```
  *
  * Both `draw` and `dispatchDraw` are needed. A view group without a background skips `draw` and
  * the view system calls `dispatchDraw` directly; with a background, `draw` runs and calls
  * `dispatchDraw` itself. Intercepting only `dispatchDraw` loses the host's background.
+ *
+ * `onDrawForeground` keeps the host's foreground (and scroll bars) out of the recorded node and
+ * draws it on the host's own canvas instead. A `RenderNode` created by an app has no animation
+ * host, and Android 12+ ripples recorded into one never animate: a foreground `RippleDrawable`
+ * would stay invisible. As a consequence the foreground is not part of the backdrop glasses see.
  *
  * On API 31 the host should also forward [ViewGroup.onDescendantInvalidated] to
  * [onDescendantInvalidated]; see that method.
@@ -50,6 +56,7 @@ class BackdropSourceDelegate(private val host: ViewGroup) {
         }
 
     private var isRecording = false
+    private var pendingForeground: ((Canvas) -> Unit)? = null
 
     /** Number of times the host was recorded. For tests. */
     internal var recordCount: Int = 0
@@ -82,6 +89,24 @@ class BackdropSourceDelegate(private val host: ViewGroup) {
         }
         recordCount++
         damageGeneration++
+
+        val foreground = pendingForeground
+        if (foreground != null) {
+            pendingForeground = null
+            foreground(canvas)
+        }
+    }
+
+    /**
+     * Defers the host's foreground while [draw] records, then draws it on the canvas the view
+     * system passed to [draw], which belongs to the host's own node.
+     */
+    fun onDrawForeground(canvas: Canvas, superOnDrawForeground: (Canvas) -> Unit) {
+        if (isRecording) {
+            pendingForeground = superOnDrawForeground
+        } else {
+            superOnDrawForeground(canvas)
+        }
     }
 
     /**
