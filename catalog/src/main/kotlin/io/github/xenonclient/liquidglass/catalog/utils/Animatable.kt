@@ -33,10 +33,13 @@ class Animatable(
     private var run: Run? = null
     private val motion = FloatArray(2)
 
-    private abstract inner class Run(val onFrame: (() -> Unit)?, val onEnd: (() -> Unit)?) : (Long) -> Unit {
+    private abstract inner class Run(
+        val onFrame: (() -> Unit)?,
+        val onEnd: (() -> Unit)?,
+        val initialVelocity: Float = velocity
+    ) : (Long) -> Unit {
         var startNanos = -1L
         val initialValue = value
-        val initialVelocity = velocity
 
         fun start() {
             frameClock.postFrame(this)
@@ -64,10 +67,17 @@ class Animatable(
         abstract fun step(playTimeNanos: Long): Boolean
     }
 
-    fun animateTo(target: Float, spec: SpringSpec, onFrame: (() -> Unit)? = null, onEnd: (() -> Unit)? = null) {
+    /** A spring from the current value; [initialVelocity] defaults to the current velocity. */
+    fun animateTo(
+        target: Float,
+        spec: SpringSpec,
+        initialVelocity: Float = velocity,
+        onFrame: (() -> Unit)? = null,
+        onEnd: (() -> Unit)? = null
+    ) {
         run?.cancel()
         targetValue = target
-        val newRun = object : Run(onFrame, onEnd) {
+        val newRun = object : Run(onFrame, onEnd, initialVelocity) {
             override fun step(playTimeNanos: Long): Boolean {
                 springMotionAt(spec, initialValue, target, initialVelocity, playTimeNanos, motion)
                 value = motion[0]

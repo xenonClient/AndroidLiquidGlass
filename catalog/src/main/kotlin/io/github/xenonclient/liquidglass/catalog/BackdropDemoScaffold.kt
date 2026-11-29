@@ -15,10 +15,12 @@ import io.github.xenonclient.liquidglass.catalog.components.LiquidButton
  * [content] goes on top, centered, and a "Pick an image" button sits at the bottom center.
  *
  * [content] adds its views to the container it is given, as children of a `Box` with
- * `contentAlignment = Alignment.Center`.
+ * `contentAlignment = Alignment.Center`. [imageModifier] stands for the original's `modifier`
+ * argument: whatever it adds to the source is part of the backdrop.
  */
 class BackdropDemoScaffold(
     context: Context,
+    imageModifier: ((source: BackdropSourceLayout, image: ImageView) -> Unit)? = null,
     content: (container: FrameLayout, backdrop: LayerBackdrop) -> Unit
 ) : FrameLayout(context) {
 
@@ -31,6 +33,8 @@ class BackdropDemoScaffold(
         image.setImageBitmap(defaultWallpaper(context))
         source.addView(image, frameParams(MATCH, MATCH))
         addView(source, frameParams(MATCH, MATCH))
+        // The original's `modifier` argument, applied to the image inside `layerBackdrop`.
+        imageModifier?.invoke(source, image)
 
         content(this, source.backdrop)
 
