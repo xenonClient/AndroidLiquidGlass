@@ -1,0 +1,491 @@
+<agent-task level="base">
+    <status>
+        # 공통 전제 — 확정됨
+
+        이 파일은 실행 지시서가 아니다. `10`~`50`번 지시서가 함께 읽는 전제다.
+
+        사용자와 네 차례(질문 13개) 주고받아 갈림길을 닫았다. 답은 `<decisions>` 에 있다.
+        코드, 플랫폼 소스, 실기기에서 확인한 사실은 `<findings>` 에 있고, 항목마다 확인 방법을 적었다.
+        **다시 묻지 말고 다시 조사하지 말 것.**
+
+        단, 코드나 기기 동작이 여기 적힌 것과 어긋나면 지어내서 맞추지 않는다.
+        그 자리에서 멈추고 무엇이 어긋나는지 보고한다.
+
+        실행 순서는 `10 → 20 → 30 → 40 → 50` 이다. 각 단계는 앞 단계의 보고서
+        (`Prompts/NN-*.report.md`)가 있어야 시작한다.
+    </status>
+
+    <objective>
+        # AndroidLiquidGlass(backdrop 2.0.1)를 Compose 없이 Android View 로 옮긴다
+
+        ## 배경
+
+        - 이 저장소는 Kyant0/AndroidLiquidGlass 의 포크다. 원격은 `xenonClient/AndroidLiquidGlass`,
+          작업 브랜치는 `ye-olde-android-view`, 기준 커밋은 `eb4a0ea` 다
+          (2.0.1 릴리스에 `Shaders.kt` 수정 PR #134 가 더해진 상태).
+        - 원본은 Compose Multiplatform 전용이다. 유리 뒤 배경을 같은 Compose 트리의
+          `GraphicsLayer` 에서만 가져온다. 화면을 Android View 로 그리는 React Native 앱과
+          Lynx 앱에서는 쓸 수 없다.
+        - 이 작업의 목적은 그 두 환경에서 쓸 수 있는 View 판을 만드는 것이다.
+        - 업스트림 메인테이너는 View 지원 계획이 없다고 했고, 포팅은 해도 된다고 답했다
+          (Kyant0/AndroidLiquidGlass 이슈 #69 "No, not planned", #44 "You can port it to Views",
+          #14 "You can use RenderNode").
+
+        ## 끝났을 때의 모습
+
+        - `:liquidglass` — Compose 의존이 없는 Android 라이브러리.
+          패키지와 namespace 는 `io.github.xenonclient.liquidglass`.
+        - `:catalog` — 원본 카탈로그 앱(화면 14개, 컴포넌트 4종)을 View 로 옮긴 앱.
+        - Compose 판(`backdrop/`), KMP 카탈로그(`app/`, `androidApp/`), `iosApp/` 는 없다.
+        - README 가 "이 저장소는 포크이고 무엇이 바뀌었는지"를 설명한다.
+
+        ## 단계
+
+        | 번호 | 이름 | 하는 일 |
+        |---|---|---|
+        | 10 | 라이브러리 코어 | 모듈 뼈대, 배경 캡처, 유리 그리기, 효과 DSL, 도형, 동등성 비교 하네스 |
+        | 20 | 라이브러리 장식 | 하이라이트, 그림자, 안쪽 그림자, 내보내기 배경, 나머지 `Backdrop` 구현 |
+        | 30 | 카탈로그 기반 | 앱 모듈, 스프링·제스처 유틸, 컴포넌트 4종 |
+        | 40 | 카탈로그 화면 | 화면 14개 |
+        | 50 | 마무리 | 골든 이미지, Compose 제거, 배포 좌표, README |
+
+        ## 모든 단계에서 제외하는 것
+
+        - **React Native 바인딩과 Lynx 바인딩** (결정 1). 각 앱 저장소에서 따로 만든다.
+        - **평면 프로퍼티 계층과 XML 속성** (결정 3).
+        - **소스 컨테이너를 쓰지 않는 캡처 방식** (결정 7). 임의의 뷰를 매 프레임 다시 기록하는 방식,
+          숨김 API `View.setBackdropRenderEffect` 를 쓰는 방식 둘 다 만들지 않는다.
+        - **API 31 미만용 소프트웨어 블러** (결정 4).
+        - **Maven Central 배포 설정** (결정 12). 모든 단계가 끝난 뒤 사용자와 함께 한다.
+        - **에뮬레이터 실행과 시스템 이미지 내려받기** (결정 9).
+        - **`git push`** (결정 10).
+        - **유리 여럿이 효과 레이어 하나를 나눠 쓰는 경로** (P10). 소비 쪽의 희망 사항이다 (F44).
+          하지 않는다. 할지는 사용자가 정한다.
+    </objective>
+
+    <decisions>
+        # 사용자와 확정한 결정 — 다시 묻지 말 것
+
+        1. **산출물은 View 라이브러리와 카탈로그 앱까지다.** RN·Lynx 바인딩은 만들지 않는다.
+           - 이유: 바인딩은 각 앱 저장소가 이 라이브러리를 가져다 붙인다.
+           - 대가: 바인딩이 겪을 제약을 이 저장소에서 실행해 볼 수 없다. 그래서 코어를
+             특정 부모 클래스에 묶이지 않는 위임 객체로 만든다 (F36, `<constraints>` 1).
+
+        2. **Compose 판, KMP 타깃, iOS 앱을 걷어낸다. 업스트림 추적은 포기한다.**
+           걷어내는 시점은 50번이다. 동등성을 확인한 뒤다.
+           - 이유: 이 포크는 View 전용으로 간다.
+           - 대가: 걷어내기 전까지 Compose 판이 비교 기준이다. **50번 전에는 `backdrop/`,
+             `app/`, `androidApp/`, `iosApp/` 를 한 줄도 고치지 않는다.** 기준이 흔들리면
+             동등성 비교가 의미를 잃는다.
+
+        3. **공개 API 는 원본과 같은 구조의 Kotlin DSL 이다.**
+           `Backdrop` 인터페이스와 `effects { vibrancy(); blur(..); lens(..) }` 람다를 그대로 옮긴다.
+           - 이유: 원본 문서와 샘플을 거의 그대로 읽을 수 있고, 카탈로그의 효과 블록을 거의
+             그대로 옮길 수 있다.
+           - 대가: 바인딩 작성자가 prop 을 DSL 호출로 직접 번역해야 한다.
+
+        4. **API 33 미만은 원본처럼 단계적으로 덜어낸다.** minSdk 는 21 이고 런타임에 분기한다.
+
+           | `SDK_INT` | 배경 | 효과 | 하이라이트 | 그림자 | 안쪽 그림자 |
+           |---|---|---|---|---|---|
+           | 33 이상 | 비침 | 전부 | 셰이더 포함 | 그림 | 그림 |
+           | 31~32 | 비침 | `blur`, `colorFilter` 계열만. `lens`, `runtimeShaderEffect` 는 무시 | 셰이더 없이 | 그림 | 그림 |
+           | 29~30 | 비침 | 없음 | 셰이더 없이 | 그림 | 없음 |
+           | 21~28 | 없음 | 없음 | 없음 | 없음 | 없음 |
+
+           21~28 에서는 도형 클립, `onDrawBehind`, `onDrawSurface`, 자식, `onDrawFront` 만 그린다.
+           - 이유: RN(minSdk 24)·Lynx 앱에 조건 없이 들어가야 한다.
+           - 대가: 결정 9 때문에 33 미만 계층은 실행해서 확인할 수 없다 (`<constraints>` 3).
+
+        5. **카탈로그는 전부 옮긴다.** 화면 14개와 `LiquidButton`·`LiquidToggle`·`LiquidSlider`·
+           `LiquidBottomTabs` 다.
+           - 대가: 라이브러리 본체보다 큰 작업이다. 그래서 30·40번으로 나눴다.
+
+        6. **패키지와 namespace 는 `io.github.xenonclient.liquidglass` 다.**
+           - 이유: 원작자 네임스페이스로는 배포할 수 없고, 이식하는 동안 Compose 판
+             (`com.kyant.backdrop`)과 한 APK 에 넣어도 클래스가 충돌하지 않는다.
+
+        7. **배경은 소스 컨테이너 방식으로만 얻는다.** 배경 쪽을 소스 컨테이너로 감싸고,
+           유리는 그 바깥(형제)에 둔다. 원본의 `layerBackdrop` / `drawBackdrop` 과 같은 모델이다.
+           - 이유: 실기기에서 검증됐고(F23~F25), 프레임마다 다시 기록하지 않는다.
+           - 대가: Lynx·RN 에서 "소스 엘리먼트"와 "유리 엘리먼트" 두 개가 필요하다.
+             `Backdrop` 인터페이스는 열어 둔다. 다른 방식은 나중에 구현체로 꽂는다.
+
+        8. **카탈로그 UI 는 Kotlin 코드와 프레임워크 API 만으로 짠다.** XML 레이아웃과 androidx 를
+           쓰지 않는다. 스프링과 감쇠 드래그는 카탈로그 안에 직접 구현한다.
+           - 이유: 라이브러리가 프레임워크만으로 돌아간다는 증거가 되고, 바인딩 작성자가 참고하기 좋다.
+
+        9. **검증 기기는 USB 로 연결된 폰 하나다** (`adb devices -l` 의 `model:2201116SG`, API 33).
+           에뮬레이터는 쓰지 않는다.
+           - 대가: API 33 한 버전에서만 실행 검증이 된다.
+
+        10. **작업 중간중간 커밋한다. 커밋 메시지는 영문이다.** Co-authored-by 줄을 넣지 않는다.
+            push 하지 않는다.
+
+        11. **README 는 50번에서 갱신한다.** 이 저장소가 포크라는 것과 무엇이 바뀌었는지를 적는다.
+
+        12. **배포는 mavenLocal 까지만 한다.** 좌표는 `io.github.xenonclient:liquidglass:0.1.0` 이다.
+            **Maven Central 구성은 모든 단계가 끝난 뒤 사용자와 함께 한다.** 에이전트가 혼자
+            서명, POM 의 developers, `publishToMavenCentral()` 설정을 넣지 않는다.
+
+        # 플래너가 정한 것 — 사용자 확인을 받지 않았다
+
+        아래는 위 결정에서 따라 나온 것이다. 틀렸다고 판단되면 조용히 다르게 만들지 말고
+        멈춘 뒤 사용자에게 묻는다.
+
+        - P1. 모듈 이름은 `:liquidglass`, `:catalog` 이고, 50번에서 지울 임시 모듈은 `:parity` 다.
+        - P2. **연속 곡률 모서리(`RoundedCornerStyle.Continuous`)를 포함한다.**
+          `io.github.kyant0:shapes:1.2.1` 의 수학을 옮긴다 (F11). 원본 카탈로그의 `Capsule()` 과
+          `RoundedRectangle()` 기본값이 Continuous 라서, 빼면 결정 3·5 의 동등성을 맞출 수 없다.
+        - P3. `:liquidglass` 의 의존은 `androidx.annotation` 하나다 (`@RequiresApi` 용).
+          androidx.test 와 Compose 는 테스트 소스셋(`test`, `androidTest`)과 `:parity` 에서만 쓴다.
+          Compose 는 기준값을 얻는 용도이고 50번에서 전부 빠진다.
+        - P4. 코드 주석, KDoc, README 는 영어로 쓴다 (저장소 컨벤션). 보고서는 한국어로 쓴다.
+        - P5. 동등성 판정 기준의 초기값 (`<verification>` 참조).
+        - P6. 원본의 `layerBlock` 은 따로 만들지 않는다. 호스트 View 의 변환 속성
+          (`scaleX`, `translationX`, `rotation` …)이 그 역할을 한다.
+        - P7. 치수는 `Dp` 값 클래스와 `toPx()` 로 쓴다. `blur`, `lens` 에는 `Dp` 를 받는 오버로드를 둔다.
+        - P8. 색은 `@ColorInt Int` 로 받는다.
+        - P9. **원본에 없는 공개 API 를 둘 더한다.** 소비 쪽(Lynx 바인딩)이 요청했다 (F42).
+          `Backdrop.canServe(glass)` 로 순환 여부를 그리기 전에 물을 수 있게 하고,
+          유리의 `backdrop` 을 붙은 뒤에도 바꾸거나 `emptyBackdrop()` 으로 비울 수 있게 한다.
+          비웠을 때는 효과 레이어를 만들지 않는다. 10번이 만든다.
+        - P10. **효과 레이어 공유는 범위 밖이다.** 블러를 소스 쪽에서 한 번만 하고 유리마다 굴절과 클립만
+          따로 하는 `Backdrop` 구현으로 나중에 더할 수 있다. 결정 7 이 인터페이스를 열어 둔 이유다.
+          이번에는 만들지 않는다.
+    </decisions>
+
+    <findings>
+        # 확인한 사실 — 다시 조사하지 말 것
+
+        줄번호는 커밋 `eb4a0ea` 기준이다. 어긋나면 심볼 이름으로 찾는다.
+
+        ## 저장소와 빌드
+
+        - **F1. 빌드는 `sh ./gradlew` 로 돌린다.** `gradlew` 가 저장소에 실행 권한 없이 들어 있다
+          (`git ls-files -s gradlew` → `100644`). 모드를 바꾸지 않는다.
+          `ANDROID_HOME` 이 설정돼 있지 않고 `local.properties` 도 없으므로 환경변수로 준다.
+          확인: 기준 커밋에서 `ANDROID_HOME="$HOME/Library/Android/sdk" sh ./gradlew :androidApp:assembleDebug`
+          가 `BUILD SUCCESSFUL` (1분 53초).
+        - **F2. 툴체인**: AGP 9.3.2, Kotlin 2.4.10, Gradle 9.7.1, compileSdk 37, buildTools 37.0.0,
+          Compose Multiplatform 1.12.0 (`gradle/libs.versions.toml`, `gradle/wrapper/gradle-wrapper.properties`).
+          AGP 9 는 Kotlin 을 내장한다. `androidApp/build.gradle.kts` 에 kotlin-android 플러그인이 없고,
+          실증 프로젝트도 `com.android.application` 하나로 Kotlin 을 빌드했다.
+        - **F3. 테스트가 하나도 없다.** `git ls-files` 에 test 디렉터리가 없다. CI 설정도 없다.
+        - **F4. 규모**: `backdrop/` 는 Kotlin 38개 파일 2,550줄이다. 카탈로그는 `app/src/commonMain` 에
+          35개 파일 3,421줄, `app/src/androidMain` 에 6개 파일 240줄이다 (`git ls-files` 로 셈).
+        - **F5. `backdrop/build.gradle.kts` 는 원작자 좌표로 Maven Central 서명 배포를 하게 돼 있다**
+          (`coordinates("io.github.kyant0", "backdrop", "2.0.1")`, `signAllPublications()`).
+
+        ## 원본의 구조 (파일을 읽어 확인)
+
+        - **F6. 그리는 순서.** `Modifier.drawBackdrop` (`DrawBackdropModifier.kt:80~146`) 이 만드는
+          체인은 바깥에서 안으로 다음과 같다.
+          1. `graphicsLayer(layerBlock)` — 유리 전체의 변환.
+          2. 안쪽 그림자 (`InnerShadowNode`) — 내용을 먼저 그리고 맨 위에 그린다.
+          3. 그림자 (`ShadowNode`) — 내용보다 먼저 그린다.
+          4. 하이라이트 (`HighlightNode`) — 내용을 먼저 그리고 그 위에 그린다.
+          5. 클립 레이어 — `placeWithLayer` 로 `clip = true`, `shape`, `CompositingStrategy.Offscreen`
+             (`:254~258`). 그 안에서 `onDrawBehind` → 배경 레이어 → `onDrawSurface` → 자식 내용 →
+             `onDrawFront` 순서로 그린다 (`:316~325`).
+
+          아래에서 위로 쌓이는 순서는 그림자, 클립 레이어, 하이라이트, 안쪽 그림자다.
+        - **F7. 배경 레이어.** 유리마다 `GraphicsLayer` 하나를 갖고 거기에 `renderEffect` 를 건다
+          (`:362~368`). 그 레이어에 `backdrop.drawBackdrop(...)` 을 기록한다 (`:264~304`).
+          `LayerBackdrop` 은 소스의 `GraphicsLayer` 를 `drawLayer` 로 **참조**한다
+          (`backdrops/LayerBackdrop.kt:46~68`). 소스 쪽은 `layerBackdrop` 수정자가
+          `drawContent()` 를 자기 레이어에 기록한다 (`backdrops/LayerBackdropModifier.kt:55~58`).
+        - **F8. Compose 의 `GraphicsLayer` 는 Android 10 이상에서 `android.graphics.RenderNode` 를
+          감싼 것이다.** `record` 는 `beginRecording`/`endRecording`, `draw` 는 `drawRenderNode`,
+          `renderEffect` 는 `RenderNode.setRenderEffect`(API 31), `CompositingStrategy.Offscreen` 은
+          `setUseCompositingLayer(true, paint)` 다.
+          확인: Gradle 캐시의 `ui-graphics-android-1.11.4-sources.jar` 안
+          `androidx/compose/ui/graphics/layer/GraphicsLayerV29.android.kt`.
+        - **F9. 패딩 규칙.** `blur` 는 edge treatment 가 Clamp 가 아니거나 앞에 다른 효과가 있으면
+          `padding` 을 반경만큼 키운다 (`effects/Blur.kt:16~20`). `lens` 는 `padding` 을
+          `refractionHeight` 만큼 줄이고 `offset` uniform 에 `-padding` 을 넣는다
+          (`effects/Lens.kt:25~27, 46`). 배경 레이어는 `size + 2 * padding` 크기로 기록하고
+          `topLeft = -padding` 에 그린다 (`DrawBackdropModifier.kt:285~303`).
+        - **F10. 효과 체인 순서.** `chain(other)` 는 `createChainEffect(other, this)` 다
+          (`androidMain/.../internal/RenderEffect.kt:13~22`). 나중에 부른 효과가 앞 효과의 결과를 입력으로 받는다.
+          업스트림 문서는 순서를 "color filter ⇒ blur ⇒ lens" 로 고정한다.
+        - **F11. 도형.** 원본은 `io.github.kyant0:shapes:1.2.1` 의 `RoundedRectangularShape`
+          (`Capsule`, `RoundedRectangle`, `UnevenRoundedRectangle`)와 Compose 의 `CornerBasedShape` 를 받는다.
+          shapes 는 Kotlin 11개 파일 1,068줄이고 Apache-2.0 이다. 타입은 Compose(`Shape`, `Outline`, `Path`)에
+          묶여 있지만 모서리 곡선을 만드는 수학
+          (`ContinuousCurvatureRoundedRectangleCornerBuilder.kt`, `RoundedRectangleOutline.kt`)은 순수 Kotlin 이다.
+          확인: Maven Central 의 `shapes-1.2.1-sources.jar` 와 `shapes-1.2.1.pom`.
+          **굴절 셰이더의 SDF 는 원형 모서리다** (`internal/Shaders.kt` 의 `sdRoundedRect`).
+          클립 윤곽만 연속 곡률이다.
+        - **F12. Compose 에 묶이지 않은 파일은 `internal/Shaders.kt` 하나다.** AGSL 문자열 넷이고
+          의존은 `org.intellij.lang.annotations.Language` 뿐이다. 파일 머리에 Apache-2.0 저작권 표기가 있다.
+        - **F13. API 분기.** `isRenderEffectSupported()` 는 `SDK_INT >= 31`,
+          `isRuntimeShaderSupported()` 는 `SDK_INT >= 33` 이다 (`androidMain/.../Platform.kt`).
+          안쪽 그림자는 RenderEffect 가 없으면 그리지 않는다 (`shadow/InnerShadowModifier.kt:81`).
+        - **F14. 원본의 좌표 처리에는 알려진 구멍이 있다.** `LayerBackdrop.drawBackdrop` 은
+          스케일과 Z 회전의 역변환만 왼쪽 위 기준으로 걸고, 위치는 `localPositionOf` 로 구한다.
+          코드에 `// TODO: outer transformations lead to wrong position calculation` 이 있고
+          업스트림 이슈 #132 가 열려 있다.
+
+        ## 플랫폼 (로컬 SDK 소스 `sources/android-35`, AOSP 브랜치 대조)
+
+        - **F15. View 를 다른 `RenderNode` 의 `RecordingCanvas` 에 그리면 자식은 참조로 들어간다.**
+          `RecordingCanvas.isHardwareAccelerated()` 가 항상 `true` 라서 `View.draw(canvas, parent, time)` 이
+          자식의 display list 를 갱신한 뒤 `drawRenderNode` 를 부른다 (`View.java:24508~24512, 24735~24737`).
+        - **F16. 자손만 무효화되면 조상의 `dispatchDraw` 는 다시 불리지 않는다**
+          (`View.updateDisplayListIfDirty` 의 "no work needed" 분기 `View.java:23671~23678`,
+          `ViewGroup.onDescendantInvalidated` `ViewGroup.java:6073`).
+          예외로 `View.scrollTo` 는 `invalidateParentCaches()` 를 불러 직계 부모를 다시 기록시킨다.
+        - **F17. `View.transformMatrixToGlobal` / `transformMatrixToLocal`** 은 API 29 공개다
+          (`View.java:27334, 27359`). 항등 행렬에 `source.transformMatrixToGlobal` 을 걸고 이어서
+          `glass.transformMatrixToLocal` 을 걸면 소스 좌표를 유리 좌표로 옮기는 행렬이 된다.
+          경로에 있는 모든 뷰의 스크롤과 변환이 들어간다.
+        - **F18. `Outline.canClip()`** 은 API 33 부터 모든 윤곽에서 `true` 다. 그 전에는 사각형, 원,
+          둥근 사각형만 된다 (`Outline.java:118~126`). `Outline.setRoundRect` 는 반경을 하나만 받는다.
+        - **F19. 공개 API 레벨.**
+
+          | API | 레벨 |
+          |---|---|
+          | `RenderNode`, `RecordingCanvas`, `Canvas.drawRenderNode`, `android.graphics.BlendMode` | 29 |
+          | `RenderEffect`, `RenderNode.setRenderEffect`, `Shader.TileMode.DECAL` | 31 |
+          | `RuntimeShader`, `RenderEffect.createRuntimeShaderEffect` | 33 |
+          | `View.setBackdropRenderEffect` | SDK 37.2 (그 전에는 `@hide`) |
+
+        - **F20. 한 `RenderNode` 를 여러 부모가 참조할 때의 damage 처리는 Android 10(API 29)부터 있다.**
+          HWUI 커밋 `f1aa7909e649` "Fix damage tracking for RenderNode drawn twice" 다.
+          `mDamageGenerationId` 가 pie-release 에는 없고 android10-release 부터 있다.
+        - **F21. API 31 초기 빌드에는 효과 레이어가 멈추는 결함이 있다.** 필터 결과 캐시가
+          레이어 내용이 바뀐 것을 보지 않는다. HWUI 커밋 `f49068f09485`
+          "Fix aggressive caching of RenderNode snapshot" 이 고쳤고, android12-qpr1-release 와
+          Android 12L(API 32)부터 들어 있다. Dimezis/BlurView 3.2.0 은 API 31 에서만
+          pre-draw 마다 `RenderEffect` 객체를 새로 만들어 다시 거는 식으로 피한다 (BlurView 이슈 #246).
+        - **F22. RenderEffect 의 가장자리 동작은 OS 버전마다 다르다.**
+          - `RuntimeShader` 가 레이어 범위 밖을 샘플링하면 Android 13~14 QPR1 은 가장자리 색을 반복하고,
+            Android 14 QPR2 부터는 투명이 나온다 (Skia 의 기본 tile mode 가 clamp 에서 decal 로 바뀜).
+            코드로만 확인했고 픽셀로 확인하지는 않았다.
+          - 입력 없이 `createBlurEffect(0f, 0f, …)` 를 부르면 API 31 에서
+            `IllegalArgumentException: nativePtr is null` 이 난다 (BlurView 이슈 #247).
+          - 노드가 `maxTextureSize` 를 넘으면 레이어가 만들어지지 않고 효과가 조용히 빠진다.
+          - 소스 노드를 참조하는 부모가 하나도 없게 되면 HWUI 가 display list 를 버린다.
+
+        ## 실기기 실증 (2201116SG, Android 13 / API 33, 2026-11-30)
+
+        방법, 수치, 코드는 `Prompts/extras/spike-rendernode-capture/` 에 있다.
+        판정은 스크린샷을 ImageMagick `compare -metric AE` 로 비교한 것이다. AE 는 값이 다른 픽셀 수다.
+
+        - **F23. 참조 방식이 동작하고 좌표가 픽셀 단위로 맞는다.** 소스 컨테이너가 `dispatchDraw` 에서
+          자식을 자기 `RenderNode` 에 기록하고, 유리가 그 노드를 `drawRenderNode` 로 참조했다.
+          효과가 없거나 항등 효과일 때 유리가 없는 화면과의 AE 가 0 이다.
+        - **F24. 배경이 바뀌어도 유리를 다시 그릴 필요가 없다.** 배경을 `ScrollView.scrollTo` 로
+          초당 1000px 스크롤할 때와 `translationY` 속성으로 움직일 때 모두, 유리의 `onDraw` 는 한 번만
+          불렸고 화면의 유리 영역은 그 순간의 배경과 같았다 (열 비교 AE 0, 두 시점).
+        - **F25. 유리가 움직이면 다시 기록해야 한다.** 다시 기록하지 않으면 기록 당시의 배경이
+          유리에 붙어서 같이 움직인다 (AE 340,000 = 유리 영역 전부). `OnPreDrawListener` 에서
+          소스→유리 행렬을 다시 계산하고, 기록할 때와 다르면 `invalidate()` 하면 AE 가 0 이다.
+        - **F26. 유리가 자기 소스 컨테이너 안에 있으면 프로세스가 죽는다.** RenderThread 가
+          `RenderNode::prepareTreeImpl` 에서 끝없이 재귀하다 `SIGSEGV` 로 죽는다. Java 예외가 없어서
+          잡을 수 없다. 업스트림 이슈 #54, #100 과 BlurView 이슈 #245, #251, #262 가 같은 증상이다.
+        - **F27. 소프트웨어 캔버스에 그려져도 가드가 있으면 무사하다.** `root.draw(Canvas(bitmap))` 을
+          불렀을 때 `canvas.isHardwareAccelerated` 가 `false` 인 분기를 타게 하면 예외가 없다.
+          가드가 없으면 `drawRenderNode` 가 `IllegalArgumentException` 을 던진다 (`Canvas.java:2398`).
+        - **F28. 클립은 두 방법 다 된다.** `clipToOutline` 은 `setRoundRect` 와 `setPath` 윤곽 모두 됐다.
+          `canvas.clipPath` (모서리마다 반경이 다른 둥근 사각형) 뒤에 효과 노드를 `drawRenderNode` 해도
+          정상이고 가장자리에 안티에일리어싱이 걸린다. 자동 갱신도 유지된다.
+        - **F29. 유리 뷰에 `LAYER_TYPE_HARDWARE` 를 걸어도 자동 갱신이 유지된다** (열 비교 AE 0).
+          BlurView 이슈 #264 는 반대 증상을 보고했는데, 이 기기에서는 재현되지 않았다.
+        - **F30. 비용은 유리 개수에 따라 늘어난다.** 120Hz 에서 스크롤하는 동안, 채도·블러·굴절을 건 유리가
+          하나면 Janky 0%, 여섯이면 0.5%, 열둘이면 47.8% 였다. 유리를 매 프레임 다시 기록해도
+          수치가 거의 같다. 기록 비용이 아니라 효과 레이어 수가 비용이다.
+        - **F31. 유리에 스케일을 걸어도 정렬은 맞는다.** `scaleX = scaleY = 1.25` 에서 다른 픽셀은
+          2.3% 이고 전부 무늬 경계의 재표본화다 (RMSE 0.0095).
+        - **F32. `adb` 가 기기를 둘 이상 볼 때가 있다.** 실증 도중 `adb: more than one device/emulator`
+          가 한 번 났다. 같은 머신의 다른 세션이 기기를 붙였다 뗀 것으로 보인다.
+        - **F33. 폰을 만지면 비교가 깨진다.** 사용자가 화면을 스크롤해서 전 픽셀이 어긋난 적이 있다.
+        - **F34. 폰에 `com.kyant.backdrop.catalog` 은 설치돼 있지 않다** (2026-11-30 확인).
+
+        실증하지 않은 것: API 33 미만과 34 이상, `alpha` 가 0 인 소스, 유리 위의 유리,
+        하이라이트·그림자, 다른 창(Dialog·Popup), 배경의 SurfaceView·TextureView·WebView.
+
+        ## 선행 사례와 호스트 제약 (공개 저장소 소스로 확인, 실행하지는 않음)
+
+        - **F35. 같은 구조의 구현이 이미 있다.** Dimezis/BlurView 3.x 의 `BlurTarget`,
+          Abdullajon1881/LiquidGlass 의 `liquidglass-view` 모듈, expo-blur 의 `BlurTargetView` 가
+          "배경을 감싼 컨테이너가 `RenderNode` 에 기록하고 유리가 참조한다"는 구조다.
+          구조만 참고한다. 코드를 가져오지 않는다.
+        - **F36. 바인딩은 호스트 프레임워크의 클래스를 상속해야 한다.**
+          RN 에서 자식을 갖는 컴포넌트는 `ReactViewGroup` 을 상속한다. Lynx 에서 자식을 갖는
+          엘리먼트의 뷰는 `IDrawChildHookBinding` 을 구현해야 flatten 된 자식을 그린다
+          (lynx `UIGroup.java:60~61`, `AndroidView.java`). 라이브러리가 `FrameLayout` 상속을 강제하면
+          바인딩을 만들 수 없다. expo-blur 는 안쪽에 `BlurTarget` 을 따로 두느라 `addView`,
+          `getChildAt` 등을 전부 프록시한다.
+        - **F37. RN 에서는 뷰가 소프트웨어 캔버스에 그려지는 일이 실제로 있다.**
+          margelo/react-native-blur 이슈 #489 "Software rendering doesn't support drawRenderNode".
+        - **F38. 같은 창 안에서만 샘플링된다.** Dialog 와 Popup 은 창이 달라서 뒤 화면을 볼 수 없다
+          (업스트림 이슈 #23, #91). SurfaceView 와 TextureView 는 캡처되지 않는다 (업스트림 이슈 #98).
+        - **F39. 배경이 투명하면 효과가 틀어진다** (업스트림 이슈 #38). 원본 문서는
+          `rememberLayerBackdrop { drawRect(bg); drawContent() }` 처럼 배경색을 같이 그리라고 한다.
+        - **F40. 숨김 API `View.setBackdropRenderEffect`** 는 Android 14 QPR2 에 들어왔고
+          Android 15·16 의 non-SDK 목록에서 `blocked` 다. SDK 37.2 에서 공개된다.
+          결정 7 로 쓰지 않는다. 나중에 `Backdrop` 구현체 후보로만 남긴다.
+
+        ## 소비 쪽이 알려 온 것 (Xenon Android 세션, 2026-11-30)
+
+        Lynx 바인딩을 만드는 다른 세션이 전한 내용이다. F43 말고는 이 저장소에서 확인하지 않았다.
+
+        - **F41. 첫 소비자는 Xenon Android 다.** minSdk 33 이고 Compose 를 쓰지 않는다.
+          소스 엘리먼트(`glass-source`)를 두고 유리 엘리먼트를 그 바깥에 둔다 (결정 7 과 같다).
+          당분간 형제 체크아웃을 `includeBuild` 로 물고 간다. 그쪽 툴체인은 AGP 9.3.3, Gradle 9.5.1 이다.
+          이 저장소는 AGP 9.3.2, Gradle 9.7.1 이다 (F2).
+        - **F42. 유리가 소스의 자손이 되는 일이 실제로 생긴다.** Lynx 의 리스트는 셀을 재활용하고, 셀 안에 유리가 있다.
+          재활용되는 셀에서는 유리가 먼저 붙고 소스가 나중에 정해지거나, 다른 소스로 바뀌거나, 없어진다.
+          바인딩은 그럴 때 예외 대신 배경 없이 평면으로 그려야 한다.
+        - **F43. Lynx 는 flatten 된 자식을 실제 자식 View 가 아니라 host 의 그리기 안에서 훅으로 그린다.**
+          `AndroidView.dispatchDraw` 가 `super.dispatchDraw` 앞뒤로 `IDrawChildHook` 을 부른다
+          (lynx `AndroidView.java` 의 `dispatchDraw`, `UIGroup.java` 의 `afterDispatchDraw`. 소스로 확인).
+          위임 객체가 host 의 `draw`/`dispatchDraw` 를 람다로 받아 감싸면 그 그림이 기록에 들어간다.
+        - **F44. 한 화면에 유리가 여럿 놓인다.** 그쪽 번들에 유리 버튼이 47곳 있다. F30 의 비용이 걸린다.
+          효과 레이어를 나눠 쓰는 경로를 검토해 달라는 희망 사항이 있었다 (P10).
+    </findings>
+
+    <reference name="먼저 읽을 것" role="원본과 증거">
+        | 무엇 | 어디 |
+        |---|---|
+        | 유리 그리기 | `backdrop/src/commonMain/kotlin/com/kyant/backdrop/DrawBackdropModifier.kt` |
+        | 효과 스코프 | `backdrop/src/commonMain/kotlin/com/kyant/backdrop/BackdropEffectScope.kt` |
+        | 효과 | `backdrop/src/commonMain/kotlin/com/kyant/backdrop/effects/` |
+        | 배경 구현 | `backdrop/src/commonMain/kotlin/com/kyant/backdrop/backdrops/` |
+        | 셰이더 | `backdrop/src/commonMain/kotlin/com/kyant/backdrop/internal/Shaders.kt` |
+        | 하이라이트·그림자 | `backdrop/src/commonMain/kotlin/com/kyant/backdrop/highlight/`, `.../shadow/` |
+        | Android 쪽 actual | `backdrop/src/androidMain/kotlin/com/kyant/backdrop/` |
+        | 카탈로그 | `app/src/commonMain/kotlin/com/kyant/backdrop/catalog/`, `app/src/androidMain/...` |
+        | 실증 기록 | `Prompts/extras/spike-rendernode-capture/README.md` |
+        | 실증 코드 | `Prompts/extras/spike-rendernode-capture/project/app/src/main/java/spike/glass/Spike.kt` |
+        | 도형 원본 | `https://repo1.maven.org/maven2/io/github/kyant0/shapes/1.2.1/shapes-1.2.1-sources.jar` |
+        | 플랫폼 소스 | `$HOME/Library/Android/sdk/sources/android-35/android/view/View.java` 등 |
+        | 원본 문서 | `https://kyant.gitbook.io/backdrop` |
+
+        실증 코드는 한 번 쓰고 버리는 코드다. 구조의 기준은 각 단계 지시서의 `<specs>` 다.
+    </reference>
+
+    <constraints>
+        # 모든 단계에 걸리는 제약
+
+        1. **코어는 위임 객체다.** 캡처와 유리 그리기 로직은 아무 `ViewGroup` / `View` 에나 꽂을 수 있는
+           위임 객체에 둔다. 기성 뷰(`BackdropSourceLayout`, `LiquidGlassLayout`)는 그 위임 객체를
+           호출하기만 한다. 기성 뷰에만 있는 로직이 생기면 바인딩이 그 로직을 다시 짜야 한다 (F36).
+           **위임 객체는 host 의 `draw` 와 `dispatchDraw` 를 람다로 받아 감싼다. 이 모양을 바꾸지 않는다.**
+           Lynx 가 flatten 된 자식을 그 안에서 그린다 (F43). 모양을 바꿔야 하면 멈추고 사용자에게 알린다.
+
+        2. **`:liquidglass` 와 `:catalog` 의 `main` 소스셋은 Compose 를 import 하지 않는다.** `androidx.compose`,
+           `org.jetbrains.compose`, `com.kyant` 중 어느 것도 안 된다. `:catalog` 의 `main` 은 androidx 전체가 안 된다.
+           테스트 소스셋은 P3 을 따른다.
+
+        3. **API 33 미만 경로는 폰에서 절대 실행되지 않는다.** 그래서 조용히 깨진다.
+           - `SDK_INT` 보다 높은 레벨의 클래스를 건드리는 코드는 `@RequiresApi` 를 단 별도 클래스로 뺀다.
+             `RenderNode`·`RecordingCanvas`·`BlendMode` 는 29, `RenderEffect` 는 31, `RuntimeShader` 는 33 이다.
+           - **기본값이 함정이다.** `Highlight()` 의 기본 인자가 `android.graphics.BlendMode.PLUS` 를
+             건드리면 API 28 기기에서 유리 뷰를 만드는 순간 죽는다. 21~28 에서 실행되는 경로가
+             만드는 객체의 생성자와 기본값을 따로 확인한다.
+           - lint 의 `NewApi` 를 error 로 두고 0건을 유지한다.
+           - 33 미만 계층은 보고서의 "확인하지 못한 것"에 계층별로 적는다. 돌려 보지 않은 것을
+             돌려 본 것처럼 쓰지 않는다.
+
+        4. **UI 스레드에서만 쓴다.** `RenderNode` 는 스레드에 안전하지 않다.
+
+        5. **`drawRenderNode` 앞에는 반드시 `canvas.isHardwareAccelerated` 를 본다** (F27, F37).
+
+        6. **한계를 만나면 혼자 우회로를 정하지 않는다.** 멈추고 다음을 사용자에게 내놓는다.
+           한계가 정확히 무엇인지(파일, 함수, 근거), 회피안과 그 대가, 근본 해결안, 추천과 이유.
+           회피를 택했으면 그 사실과 이유를 주석과 보고서에 남긴다. 회피를 원래 설계처럼 쓰지 않는다.
+
+        7. **업스트림에서 옮겨 온 코드에는 원본 저작권 표기를 남긴다.** 셰이더(`Shaders.kt`)와
+           도형 수학이 해당한다. 표기 아래에 고쳤다는 사실을 한 줄 적는다 (Apache-2.0 4조 b).
+           새 저작권자 이름을 지어내지 않는다. 필요하면 사용자에게 묻는다.
+    </constraints>
+
+    <rules>
+        # 실행 규칙
+
+        ## 빌드
+
+        <code id="env" lang="sh">
+            export ANDROID_HOME="$HOME/Library/Android/sdk"
+            export ANDROID_SERIAL="$(adb devices -l | awk '/model:2201116SG/ {print $1}')"
+            test -n "$ANDROID_SERIAL" || echo "phone not connected"
+            sh ./gradlew :liquidglass:assembleDebug
+        </code>
+
+        - `./gradlew` 가 아니라 `sh ./gradlew` 다 (F1). `gradlew` 의 모드를 바꾸지 않는다.
+        - `local.properties` 를 만들지 않는다. 환경변수로 준다.
+
+        ## 기기
+
+        - `adb` 명령은 전부 `ANDROID_SERIAL` 이 잡힌 셸에서 돌린다 (F32). 시리얼을 파일에 적지 않는다.
+        - 다른 기기나 에뮬레이터가 보여도 건드리지 않는다. 에뮬레이터를 띄우지 않는다 (결정 9).
+        - 기기 테스트 직전에 깨어 있는지 본다.
+          `adb shell dumpsys power | grep mWakefulness=` 가 `Awake` 여야 하고,
+          `adb shell dumpsys window | grep isKeyguardShowing` 이 `false` 여야 한다.
+          아니면 사용자에게 풀어 달라고 한다. 잠금을 우회하려 하지 않는다.
+        - **기기 테스트를 시작하기 전에 사용자에게 "지금부터 폰을 만지지 말아 달라"고 알린다** (F33).
+          끝나면 끝났다고 알린다.
+        - 이 작업이 설치한 패키지 가운데 `:parity` 와 테스트 APK 는 단계가 끝날 때 지운다.
+          `:catalog` 는 사용자가 손으로 써 볼 수 있게 남겨 둔다.
+        - 화면을 찍을 때는 `PixelCopy`(창), `UiAutomation.takeScreenshot()`, `adb exec-out screencap`
+          가운데 하나를 쓴다. **`View.draw(Canvas(bitmap))` 으로 찍지 않는다.** 소프트웨어 캔버스라서
+          효과가 전부 빠진 그림이 나온다.
+
+        ## 커밋
+
+        - 스펙 한 절(§)이 완료 판정을 통과할 때마다 커밋한다. 단계 끝에 몰아서 하지 않는다.
+        - 메시지는 영문이고 저장소의 최근 형식을 따른다. 예: `fix(backdrop): pass centered coordinates to radiusAt`.
+          scope 는 `liquidglass`, `catalog`, `parity`, `build`, `docs`, `prompts` 를 쓴다.
+        - Co-authored-by 줄을 넣지 않는다.
+        - `git add -A`, `git add .`, `git commit -a` 를 쓰지 않는다. 경로를 지정해서 add 한다.
+        - push 하지 않는다.
+        - 보고서는 `docs(prompts): ...` 로 따로 커밋한다.
+
+        ## 언어
+
+        - 코드 주석, KDoc, README 는 영어다. 사무적으로 쓴다.
+        - 보고서(`Prompts/NN-*.report.md`)는 한국어다.
+    </rules>
+
+    <verification>
+        # 검증 방법 — 모든 단계가 같은 방식을 쓴다
+
+        ## 동등성 비교 (`:parity`, 10번에서 만든다)
+
+        같은 배경 위에 같은 파라미터로 Compose 판 유리와 View 판 유리를 차례로 그리고, 폰에서 찍어 비교한다.
+
+        - 배경은 두 쪽이 **같은 비트맵을 같은 좌표에 1:1 로** 그린다. 한쪽은 `ContentScale.Crop`,
+          다른 쪽은 `ImageView.ScaleType.CENTER_CROP` 식으로 따로 맞추면 배경에서 이미 어긋난다.
+          창 크기에 맞춘 비트맵을 한 번 만들어 두 쪽이 같이 쓴다.
+        - 유리가 없는 사례를 하나 둔다. 이 사례의 차이는 **정확히 0** 이어야 한다.
+          0 이 아니면 하네스가 틀린 것이므로 다른 사례를 볼 필요가 없다.
+        - 비교 영역은 유리의 bounds 를 사방으로 64px 넓힌 사각형이다.
+        - 픽셀마다 채널 차이의 최댓값을 `d` (0~255)라 한다. 다음을 잰다:
+          `mean(d)`, `p99(d)`, `max(d)`, `d > 8` 인 픽셀의 비율.
+        - **통과 기준(초기값, P5)**: `mean(d) <= 1.0` 이고 `d > 8` 인 픽셀이 0.5% 이하.
+        - 사례마다 기준 그림, View 판 그림, 차이를 8배로 키운 그림을 PNG 로 남겨
+          `build/reports/parity/` 로 꺼낸다. 수치만 보지 말고 그림을 직접 열어 본다.
+        - **기준을 못 넘으면 임계값을 올리지 않는다.** 차이 그림으로 원인을 찾는다.
+          원인을 알고도 줄일 수 없으면 멈추고, 그림과 수치를 들고 사용자에게 묻는다.
+
+        ## 라이브러리 자체 테스트 (`:liquidglass` 의 `androidTest`)
+
+        실증에서 쓴 판정 방법을 계측 테스트로 옮긴다. 방법은
+        `Prompts/extras/spike-rendernode-capture/README.md` 에 있다.
+
+        ## 보고서
+
+        단계마다 `Prompts/NN-<이름>.report.md` 를 쓴다. 다음을 담는다.
+
+        - 무엇을 만들었는지. 파일 목록과 커밋 목록.
+        - 완료 판정 명령마다 실제로 돌린 명령과 결과. 동등성 사례는 수치 표.
+        - **확인한 것**과 **확인하지 못한 것**을 나눠 적는다. 실제로 통과시킨 명령만 "확인한 것"에 적는다.
+          API 33 미만 계층은 계층별로 "확인하지 못한 것"에 들어간다.
+        - 지시서와 다르게 만든 곳과 그 이유.
+        - 한계를 만나 회피한 곳, 사용자가 고른 선택지.
+        - 사용자가 손으로 확인해야 할 것의 목록.
+    </verification>
+</agent-task>

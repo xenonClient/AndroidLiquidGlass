@@ -1,0 +1,5 @@
+out/
+project/.gradle/
+project/.kotlin/
+project/build/
+project/app/build/

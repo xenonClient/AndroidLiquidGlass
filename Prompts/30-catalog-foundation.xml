@@ -1,0 +1,281 @@
+<agent-task mode="execute">
+    <status>
+        # 실행 지시서 — 확정됨
+
+        라이브러리는 20번에서 끝났다. 여기서부터는 원본 카탈로그 앱을 View 로 옮긴다.
+        이 단계는 앱의 뼈대, 애니메이션·제스처 유틸, 컴포넌트 4종, 그리고 그 컴포넌트를 보여 주는 화면 5개다.
+        남은 화면 9개는 40번이다.
+
+        **라이브러리보다 큰 작업이다.** Compose 가 해 주던 스프링, 제스처, 레이아웃을 직접 써야 한다 (결정 8).
+
+        원칙은 하나다. **원본을 보고 비슷한 화면을 새로 만들지 않는다. 원본의 숫자와 순서를 그대로 옮긴다.**
+        효과 블록, 스프링 상수, 크기, 색은 전부 원본 파일에 있다.
+    </status>
+
+    <prerequisite path="Prompts/00-base.xml">
+        먼저 읽는다. 이 지시서의 "결정 N", "FN", "PN" 은 그 파일의 번호다.
+    </prerequisite>
+
+    <prerequisite path="Prompts/20-library-decorations.xml" state="done">
+        `Prompts/20-library-decorations.report.md` 를 읽는다. 원본 API 와 View 판의 대응표가 거기 있다.
+        이 단계는 그 표의 View 쪽 이름으로 코드를 쓴다.
+
+        10번의 계측 테스트 L10 (`alpha` 가 0 인 소스)이 통과 상태인지 확인한다. `LiquidBottomTabs` 가 거기에 기댄다.
+    </prerequisite>
+
+    <objective>
+        # 카탈로그 앱의 기반과 컴포넌트 4종을 View 로 옮긴다
+
+        ## 범위
+
+        1. 앱 모듈 `:catalog`.
+        2. 앱 뼈대. 화면 전환, 뒤로 가기, 다크 테마, 배경 이미지와 이미지 고르기.
+        3. 애니메이션·제스처 유틸. 스프링, `DampedDragAnimation`, `InteractiveHighlight`, 드래그 감지.
+        4. 컴포넌트: `LiquidButton`, `LiquidToggle`, `LiquidSlider`, `LiquidBottomTabs` (`LiquidBottomTab` 포함).
+        5. 화면: `Home`, `Buttons`, `Toggle`, `Slider`, `BottomTabs`.
+        6. 원본 카탈로그와 나란히 찍어 대조 시트를 만드는 스크립트.
+
+        ## 제외
+
+        - **나머지 화면 9개와 거기서만 쓰는 유틸** (`UISensor`, `SdfShader`, 변환 제스처, 배경 읽어 내기). 40번이다.
+        - **원본 카탈로그 수정.** `app/`, `androidApp/` 를 고치지 않는다 (결정 2). 자산은 **복사**한다.
+        - **androidx 와 XML 레이아웃** (결정 8). 매니페스트와 `res/values`, `res/drawable`, `res/mipmap` 은 XML 이어도 된다.
+          금지하는 것은 `res/layout` 이다.
+        - **라이브러리 공개 API 변경.** 옮기다가 `:liquidglass` 의 버그를 찾으면 거기서 고치고 재현 테스트를 붙인다.
+          공개 API 를 바꿔야 풀리는 문제면 멈추고 사용자에게 묻는다.
+    </objective>
+
+    <reference name="원본 인벤토리" role="옮길 대상">
+        경로는 `app/src/commonMain/kotlin/com/kyant/backdrop/catalog/` 기준이다.
+
+        | 파일 | 줄 | 이번 단계 | 눈여겨볼 것 |
+        |---|---|---|---|
+        | `MainContent.kt`, `CatalogDestination.kt` | 61, 21 | 뼈대 | 화면 14개의 이름. 뒤로 가기는 Home 으로 |
+        | `BackdropDemoScaffold.kt` (`app/src/androidMain/...`) | 97 | 뼈대 | 배경 이미지를 소스로, 아래쪽에 "Pick an image" 버튼 |
+        | `Ripple.kt` | 176 | 뼈대 | 프레임워크 `RippleDrawable` 로 대신한다 |
+        | `utils/DampedDragAnimation.kt` | 137 | 유틸 | 스프링 다섯 개, 속도 추적, 누름·놓음 순서 |
+        | `utils/InteractiveHighlight.kt` | 121 | 유틸 | 손가락을 따라가는 AGSL 하이라이트 (API 33 미만은 단색) |
+        | `utils/DragGestureInspector.kt` | 85 | 유틸 | 누르는 순간 드래그 시작으로 친다. 터치 슬롭이 없다 |
+        | `utils/ProgressConverter.kt` | 18 | 유틸 | |
+        | `components/LiquidButton.kt` | 122 | 컴포넌트 | `layerBlock` 에서 누름 스케일과 `tanh` 로 눌린 드래그 오프셋. `BlendMode.Hue` 틴트 |
+        | `components/LiquidToggle.kt` | 203 | 컴포넌트 | 자식 없는 트랙이 소스다. 손잡이는 `rememberCombinedBackdrop(backdrop, rememberBackdrop(trackBackdrop) { scale(..) { drawBackdrop() } })` |
+        | `components/LiquidSlider.kt` | 212 | 컴포넌트 | 토글과 같은 구조 |
+        | `components/LiquidBottomTabs.kt`, `LiquidBottomTab.kt` | 288, 49 | 컴포넌트 | `alpha(0f)` 를 건 줄이 소스다 (`:195~199`). 유리가 셋 겹친다 |
+        | `destinations/HomeContent.kt` | 93 | 화면 | |
+        | `destinations/ButtonsContent.kt` | 63 | 화면 | |
+        | `destinations/ToggleContent.kt`, `SliderContent.kt` | 61, 65 | 화면 | `rememberCanvasBackdrop { drawRect(backgroundColor) }` |
+        | `destinations/BottomTabsContent.kt` | 91 | 화면 | |
+        | `Block.kt`, `FlightIcon.kt`, `utils/LoremIpsum.kt` | 8, 68, 4 | 쓰이는 곳에서 | `FlightIcon` 은 `ImageVector` 다. `Path` 로 옮긴다 |
+
+        자산:
+        `app/src/commonMain/composeResources/drawable/wallpaper_light.webp`,
+        `androidApp/src/main/res/` 의 아이콘·테마·문자열.
+    </reference>
+
+    <specs>
+        # §1. 모듈
+
+        - `:catalog` 는 `com.android.application` 이다. namespace 와 applicationId 는
+          `io.github.xenonclient.liquidglass.catalog`, minSdk 23 (원본 `androidApp` 과 같다), targetSdk 37.
+        - 의존은 `project(":liquidglass")` 하나다. 테스트 소스셋은 예외다 (§7).
+        - 테마는 플랫폼 테마를 쓴다. AppCompat 을 쓰지 않는다.
+        - 원본은 `WindowCompat.setDecorFitsSystemWindows(window, false)` 로 가장자리까지 그린다
+          (`androidApp/.../MainActivity.kt:12`). 프레임워크 API 로 같은 상태를 만든다.
+
+        # §2. 뼈대
+
+        - 액티비티 하나가 화면 14개를 바꿔 끼운다. 이름은 원본 `CatalogDestination` 과 같다.
+        - **인텐트 extra `destination` 으로 화면을 바로 열 수 있게 한다.** 값은 열거형 이름이다.
+          대조 스크립트와 테스트가 쓴다. 원본에는 없는 기능이다.
+        - 현재 화면은 구성 변경 뒤에도 남는다. 뒤로 가기는 Home 이 아니면 Home 으로 간다.
+        - 색은 원본처럼 시스템의 다크 테마 여부로 고른다.
+        - 배경 스캐폴드는 원본 `BackdropDemoScaffold` 와 같다. 배경 이미지가 소스 컨테이너이고,
+          화면 내용은 그 바깥에 얹고, 아래쪽 가운데에 이미지 고르기 버튼이 있다.
+        - 이번 단계에서 옮기지 않는 화면 9개는 Home 목록에 이름만 두고 눌러도 아무 일이 없게 둔다.
+          40번이 채운다.
+
+        # §3. Compose 에서 View 로 — 대응표
+
+        | 원본 | View 판 |
+        |---|---|
+        | `Modifier.drawBackdrop(...)`, `drawPlainBackdrop(...)` | `LiquidGlassLayout` 의 프로퍼티 |
+        | `Modifier.layerBackdrop(b)` | `BackdropSourceLayout`. 자식 없이 자기 그림만 그리는 소스도 포함 |
+        | `layerBlock = { scaleX = ..; translationX = .. }` | 프레임마다 뷰의 `scaleX`, `translationX`, `rotation` 에 대입 (P6) |
+        | `effects = { /* 상태를 읽음 */ }` | 같은 블록. 읽는 값이 바뀌는 프레임마다 `invalidateEffects()` |
+        | `highlight = { Highlight.Default.copy(alpha = p) }` | 프레임마다 새 객체를 대입 |
+        | `Animatable` 과 `spring(d, k, th)` | 직접 구현 (§4) |
+        | `tween(ms)` | `ValueAnimator` |
+        | `pointerInput { inspectDragGestures(..) }` | `onTouchEvent` |
+        | `Box`, `Row`, `Column`, `padding`, `size` | `FrameLayout`, `LinearLayout` 을 코드로 조립 |
+        | `BasicText` | `TextView` |
+        | `verticalScroll` | `ScrollView` |
+        | `isSystemInDarkTheme()` | `Configuration.uiMode` |
+        | `clickable` 과 `ripple` | `setOnClickListener` 와 `RippleDrawable` |
+        | `rememberSaveable` | `onSaveInstanceState` |
+        | `BackHandler` | API 33 이상은 `OnBackInvokedCallback`, 미만은 `onBackPressed` |
+        | `PickVisualMedia` | API 33 이상은 `MediaStore.ACTION_PICK_IMAGES`, 미만은 `Intent.ACTION_GET_CONTENT` |
+        | `drawRect(color, blendMode = BlendMode.Hue)` | `Paint.blendMode` (API 29 이상) |
+
+        - **효과 블록은 원본을 줄 단위로 옮긴다.** `blur(8f.dp.toPx() * (1f - progress))` 는 그대로 컴파일된다.
+          숫자를 바꾸지 않는다.
+
+        # §4. 애니메이션·제스처 유틸
+
+        <code id="anim" lang="text/x-pseudocode; variant=kotlin+imagine">
+            // package io.github.xenonclient.liquidglass.catalog.utils
+
+            class SpringSpec(val dampingRatio: Float, val stiffness: Float, val visibilityThreshold: Float)
+
+            imagine function springValueAt(spec: SpringSpec, initialValue: Float, targetValue: Float,
+                                           initialVelocity: Float, playTimeNanos: Long): Float {
+                requirements(`
+                    Compose spring(dampingRatio, stiffness) 과 같은 궤적이다. 질량은 1 이다.
+                    미분방정식을 프레임마다 적분하지 말고 닫힌 해로 계산한다. 프레임 간격에 따라 궤적이 달라지면 안 된다.
+                `);
+                ensure(unitTest("A01"), "Compose FloatSpringSpec.getValueFromNanos 와 최대 오차 1e-3");
+            }
+            imagine function springVelocityAt(spec, initialValue, targetValue, initialVelocity, playTimeNanos): Float {
+                ensure(unitTest("A01"), "Compose FloatSpringSpec.getVelocityFromNanos 와 최대 오차 1e-2");
+            }
+
+            imagine class Animatable(initialValue: Float, visibilityThreshold: Float) {
+                requirements(`
+                    Compose Animatable 의 이 앱에서 쓰이는 부분이다.
+                    진행 중에 animateTo 를 다시 부르면 앞의 것을 멈추고 **그때의 속도를 이어받아** 새 목표로 간다.
+                    프레임은 Choreographer 에서 받는다.
+                `);
+                val value: Float
+                val targetValue: Float
+                val velocity: Float
+                imagine fun animateTo(target: Float, spec: SpringSpec, onFrame: (() -> Unit)? = null)
+                imagine fun animateTo(target: Float, durationMillis: Int)     // tween
+                imagine fun snapTo(value: Float)
+                ensure(unitTest("A02"), "0→1 진행 중 t=80ms 에 목표를 0 으로 바꿔도 속도가 끊기지 않는다");
+            }
+
+            // 원본과 생성자 인자, 프로퍼티 이름이 같다.
+            imagine class DampedDragAnimation(initialValue, valueRange, visibilityThreshold, initialScale, pressedScale,
+                                              onDragStarted, onDragStopped, onDrag) {
+                requirements(`
+                    원본 utils/DampedDragAnimation.kt 의 동작을 옮긴다. 스프링 상수 다섯 개, press/release 의 순서,
+                    release 가 값이 목표의 2.5% 안으로 들어올 때까지 기다리는 것, 속도 추적을 전부 포함한다.
+                `);
+                val value; val progress; val targetValue; val pressProgress; val scaleX; val scaleY; val velocity
+                imagine fun attachTo(view: View)      // 원본의 modifier 에 해당
+                imagine fun press(); release(); updateValue(value: Float); animateToValue(value: Float)
+            }
+
+            imagine class InteractiveHighlight(position: (width, height, x, y) -> PointF) {
+                requirements(`원본 utils/InteractiveHighlight.kt. 셰이더 문자열, 스프링 상수, 색의 알파를 그대로 옮긴다.`);
+                val pressProgress: Float
+                val offset: PointF
+                imagine fun draw(canvas: Canvas, width: Float, height: Float)   // 원본의 modifier. 내용보다 먼저 그린다
+                imagine fun attachGestureTo(view: View)                          // 원본의 gestureModifier
+            }
+        </code>
+
+        - 카탈로그가 쓰는 스프링은 (감쇠비, 강성) 으로 `(1, 300)`, `(1, 1000)`, `(0.7, 250)`, `(0.6, 250)`,
+          `(0.5, 300)` 다섯 가지다. 감쇠비가 1 인 것과 1 미만인 것은 닫힌 해의 식이 다르다. 둘 다 A01 에 넣는다.
+        - 값이 바뀌는 프레임마다 화면에 반영하는 길은 하나로 모은다. 유틸이 "값이 바뀌었다"를 알리면,
+          컴포넌트가 뷰의 변환 속성을 대입하고 `invalidateEffects()` 를 부르고 장식 객체를 새로 대입한다.
+          Compose 는 이것을 상태 읽기로 자동으로 했다. 빠뜨리면 그 프레임의 값이 화면에 안 나온다.
+        - 원본의 드래그 감지는 누르는 순간 시작으로 친다 (`utils/DragGestureInspector.kt`). 터치 슬롭을 넣지 않는다.
+        - 속도 추적은 `android.view.VelocityTracker` 를 써도 된다. Compose 의 것과 알고리즘이 달라서 느낌이
+          조금 다를 수 있다. 다르다고 판단되면 보고서의 "사용자가 손으로 확인할 것"에 적는다.
+
+        # §5. 컴포넌트
+
+        - 네 컴포넌트를 `ViewGroup` 으로 만든다. 인자는 원본의 인자와 같은 이름으로 둔다.
+        - 원본이 `Modifier` 체인으로 쌓은 순서가 그리기 순서다. 뷰를 겹칠 때 그 순서를 지킨다.
+        - `LiquidToggle` 과 `LiquidSlider` 의 트랙은 자식이 없는 소스다. 자기가 그리는 색이 유리에 비쳐야 한다.
+        - `LiquidBottomTabs` 는 원본 주석 없이 읽기 어렵다. 구조는 이렇다.
+          보이는 탭 줄(유리 하나), 색을 입힌 보이지 않는 탭 줄(`alpha = 0` 인 소스이자 유리), 그 둘을
+          `combinedBackdrop` 으로 받는 움직이는 손잡이(유리)다. 손잡이 안에서만 색 입힌 탭이 보인다.
+        - 그림자가 있는 유리의 부모는 `clipChildren` 을 끈다 (20번 §2).
+
+        # §6. 화면 5개
+
+        `Home`, `Buttons`, `Toggle`, `Slider`, `BottomTabs` 를 옮긴다. 글자 크기, 간격, 색은 원본 파일의 값을 쓴다.
+
+        # §7. 검증 도구
+
+        - **A01, A02 (JVM 단위 테스트).** `:catalog` 의 `test` 소스셋에 둔다. 기준값은 Compose 의
+          `androidx.compose.animation.core.FloatSpringSpec` 에서 얻는다. 그 의존은 `testImplementation` 에만 건다.
+          0→1 을 초기 속도 0 과 5 로, 0~1000ms 를 4ms 간격으로 비교한다. 두 궤적을 CSV 로
+          `catalog/build/reports/spring/` 에 남긴다. 그래프로 그려 볼 수 있어야 한다.
+        - **대조 스크립트.** 원본 카탈로그(`:androidApp`, 패키지 `com.kyant.backdrop.catalog`)와 `:catalog` 를
+          폰에 깔고, 화면마다 같은 상태에서 찍어 좌우로 붙인 PNG 를 `build/reports/catalog/` 에 만든다.
+          ImageMagick 이 있다 (`magick`). 왼쪽이 원본, 오른쪽이 View 판이다.
+          - 원본 앱은 화면을 바로 여는 방법이 없다. `adb shell input tap` 으로 Home 목록을 눌러 들어간다.
+            좌표는 Home 스크린샷에서 읽어 스크립트에 표로 적는다.
+          - 찍을 상태: 화면의 첫 상태. `Buttons` 는 첫 버튼을 길게 누른 상태(누르고 1초 뒤)도 찍는다.
+            `adb shell input swipe x y x y 2000` 이 제자리 길게 누르기다.
+          - 화면마다 `mean(d)` 를 같이 출력한다. **통과 기준은 두지 않는다.** `TextView` 와 `BasicText` 의
+            글자 렌더링이 달라서 숫자로는 판정할 수 없다. 사람이 그림을 본다.
+        - 스크립트는 저장소에 넣는다. 50번이 골든을 찍을 때 다시 쓴다.
+    </specs>
+
+    <constraints>
+        # 조용히 깨지는 곳
+
+        - **`scale` 과 `rotate` 의 기준점.** Compose `DrawScope` 의 `scale(sx, sy) { }` 와 `rotate(deg) { }` 는
+          기본 기준점이 그리는 영역의 **중심**이다. `Canvas.scale(sx, sy)` 와 `Canvas.rotate(deg)` 는 **원점**이다.
+          `LiquidToggle.kt:150~154` 의 `scale(scaleX, scaleY) { drawBackdrop() }` 를 그대로 옮기면
+          손잡이 안의 트랙이 왼쪽 위로 쏠린다. 기준점을 중심으로 준다.
+        - **프레임 반영을 빠뜨린다.** 스프링 값은 바뀌는데 `invalidateEffects()` 를 안 부르면 굴절만 멈춰 있고
+          스케일은 움직인다. 정지 화면 대조에서는 안 드러난다. 길게 누른 상태의 대조 시트와 손 확인으로 잡는다.
+        - **`INVISIBLE` 과 `alpha = 0`.** 보이지 않는 소스는 `alpha = 0` 으로 만든다. `INVISIBLE` 이면
+          `dispatchDraw` 가 불리지 않아 유리에 아무것도 안 비친다 (10번 §7 의 L10).
+        - **속도를 이어받지 않는 스프링.** 목표를 바꿀 때 속도를 0 으로 되돌리면 드래그를 놓는 순간 손잡이가
+          한 번 멈칫한다. A02 가 잡는다.
+        - **프레임마다 적분하는 스프링.** 120Hz 와 60Hz 에서 궤적이 달라진다. A01 은 시간으로 비교하므로 잡는다.
+        - **유리 개수.** 유리 하나가 효과 레이어 하나다 (F30). 원본에 없는 유리를 더하지 않는다.
+        - **`res/layout`.** 편해 보여도 만들지 않는다 (결정 8).
+    </constraints>
+
+    <acceptance>
+        # 완료 판정
+
+        `Prompts/00-base.xml` 의 `code#env` 로 환경을 잡은 셸에서 돌린다.
+
+        <code id="accept" lang="sh">
+            # 1. 빌드
+            sh ./gradlew :catalog:assembleDebug :catalog:lintDebug
+
+            # 2. androidx, Compose, XML 레이아웃이 없는지. 셋 다 출력이 없어야 한다.
+            sh ./gradlew -q :catalog:dependencies --configuration debugRuntimeClasspath | grep -i -E 'compose|kyant|androidx' | grep -v 'androidx.annotation'
+            grep -rn -E '^import (androidx|com\.kyant|org\.jetbrains\.compose)' catalog/src/main
+            find catalog/src/main/res -path '*layout*' -name '*.xml'
+
+            # 3. 스프링 A01, A02
+            sh ./gradlew :catalog:testDebugUnitTest
+            ls catalog/build/reports/spring/
+
+            # 4. 라이브러리 테스트가 여전히 통과하는지 (폰)
+            sh ./gradlew :liquidglass:connectedDebugAndroidTest :parity:connectedDebugAndroidTest
+
+            # 5. 대조 시트 (폰). 화면 5개와 Buttons 의 누른 상태.
+            #    스크립트의 실제 경로와 인자를 보고서에 적는다.
+            ls build/reports/catalog/
+
+            # 6. 원본을 건드리지 않았는지. 출력이 없어야 한다.
+            git status --short -- backdrop app androidApp iosApp
+        </code>
+
+        - 5 의 그림을 화면마다 직접 열어 본다. 원본과 다른 곳을 보고서에 화면별로 적는다.
+          글자 렌더링 차이는 "예상한 차이"로, 나머지는 "고쳐야 할 차이"로 나눈다. 고쳐야 할 차이가 남아 있으면 끝난 것이 아니다.
+        - 스크립트로 `:catalog` 의 화면 5개를 `destination` extra 로 하나씩 띄우고 `adb logcat` 에
+          `FATAL` 과 `SIGSEGV` 가 없는지 본다.
+        - `code#anim` 의 `ensure` 통과 여부를 보고서에 적는다.
+    </acceptance>
+
+    <closing>
+        - 유틸, 컴포넌트 하나, 화면 하나 단위로 커밋한다.
+        - `Prompts/30-catalog-foundation.report.md` 를 쓴다. 형식은 `Prompts/00-base.xml` 의 `<verification>` 을 따른다.
+        - **"사용자가 손으로 확인할 것"을 구체적으로 적는다.** 자동으로 볼 수 없는 것이 이 단계에 가장 많다.
+          버튼을 누르고 끄는 느낌, 토글과 슬라이더를 끌 때 손잡이가 늘어나는 정도, 탭 손잡이를 놓았을 때의
+          되튐이 원본과 같은지다. 화면마다 무엇을 어떻게 해 보면 되는지 한 줄씩 쓴다.
+        - 폰에 `:catalog` 와 원본 카탈로그(`com.kyant.backdrop.catalog`)를 남겨 둔다. 사용자가 나란히 써 본다.
+          `:parity` 와 테스트 APK 는 지운다.
+    </closing>
+</agent-task>

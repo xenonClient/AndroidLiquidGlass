@@ -1,0 +1,253 @@
+<agent-task mode="execute">
+    <status>
+        # 실행 지시서 — 확정됨
+
+        10번이 만든 유리에 장식과 나머지 `Backdrop` 구현을 붙인다. 이 단계가 끝나면 원본 `backdrop/` 의
+        공개 API 가 전부 View 판에 있다.
+
+        10번보다 작다. 새 메커니즘은 없고 원본의 그리기 코드를 옮기는 일이다.
+        다만 **원본의 이상한 점을 "고치면" 동등성이 깨지는 곳이 하나 있다** (`<constraints>` 첫 항목).
+    </status>
+
+    <prerequisite path="Prompts/00-base.xml">
+        먼저 읽는다. 이 지시서의 "결정 N", "FN", "PN" 은 그 파일의 번호다.
+    </prerequisite>
+
+    <prerequisite path="Prompts/10-library-core.xml" state="done">
+        10번이 끝나 있어야 한다. `Prompts/10-library-core.report.md` 를 읽고 다음을 확인한다.
+
+        - `LiquidGlassDelegate` 가 그림자·하이라이트·안쪽 그림자를 끼워 넣을 자리를 남겨 두었는지.
+        - 도형 클립과 묶음 합성을 어떻게 만들었는지 (10번 §4 가 다르게 만들었을 수 있다).
+        - 동등성 P00~P17 과 계측 L01~L18 이 통과 상태인지. 통과하지 못한 것이 있으면 시작하지 않는다.
+    </prerequisite>
+
+    <objective>
+        # 하이라이트, 그림자, 안쪽 그림자, 내보내기 배경을 붙인다
+
+        ## 범위
+
+        1. `Highlight`, `HighlightStyle` (`Plain`, `Default`, `Ambient`).
+        2. `Shadow`, `InnerShadow`, `lerp(InnerShadow, InnerShadow, Float)`.
+        3. 유리의 내보내기 배경 (`exportedBackdrop`). 유리 위에 유리를 얹을 때 쓴다.
+        4. `canvasBackdrop`, `combinedBackdrop`, `Backdrop.withDraw`. (`emptyBackdrop` 은 10번에 있다.)
+        5. 위 전부의 동등성 사례와 계측 테스트.
+
+        ## 제외
+
+        - **원본 그리기 로직의 개선.** 그림자 품질, 하이라이트 계산을 손보지 않는다. 같게 만드는 것이 목표다.
+        - **카탈로그.** 30·40번이다.
+        - **기존 모듈 수정** (결정 2).
+    </objective>
+
+    <specs>
+        # §1. 타입
+
+        <code id="decor-types" lang="text/x-pseudocode; variant=kotlin+imagine">
+            // package io.github.xenonclient.liquidglass.highlight
+            // 필드 이름, 순서, 기본값은 원본 highlight/Highlight.kt, HighlightStyle.kt 와 같다.
+
+            data class Highlight(
+                val width: Dp = 0.5f.dp,
+                val blurRadius: Dp = width / 2f,
+                val alpha: Float = 1f,
+                val style: HighlightStyle = HighlightStyle.Default
+            ) { companion object { val Default; val Ambient; val Plain } }
+
+            interface HighlightStyle {
+                val color: Int                      // @ColorInt (P8)
+                val blendMode: GlassBlendMode       // hint: 타입 이름은 실행자가 정한다. 아래 요구를 만족해야 한다.
+                data class Plain(color = 흰색 알파 0.38, blendMode = Plus)
+                data class Default(color = 흰색 알파 0.5, blendMode = Plus, angle: Float = 45f, falloff: Float = 1f)
+                data class Ambient(intensity: Float = 0.38f)      // color = 흰색 알파 intensity, blendMode = SrcOver
+            }
+
+            // package io.github.xenonclient.liquidglass.shadow — 원본 shadow/Shadow.kt, InnerShadow.kt 와 같다.
+
+            data class DpOffset(val x: Dp, val y: Dp)
+            data class Shadow(radius: Dp = 24.dp, offset: DpOffset = DpOffset(0.dp, radius / 6f),
+                              color: Int = 검정 알파 0.1, alpha: Float = 1f, blendMode = SrcOver)
+            data class InnerShadow(radius: Dp = 24.dp, offset: DpOffset = DpOffset(0.dp, radius),
+                                   color: Int = 검정 알파 0.15, alpha: Float = 1f, blendMode = SrcOver)
+
+            imagine function lerp(start: InnerShadow, stop: InnerShadow, fraction: Float): InnerShadow {
+                requirements(`원본 shadow/InnerShadow.kt 의 lerp 와 같다. blendMode 는 fraction 이 0.5 미만이면 start 것.`);
+                ensure(lerp(InnerShadow(radius = 0.dp), InnerShadow(radius = 10.dp), 0.5f).radius == 5.dp);
+                ensure(lerp(a, b, 0.49f).blendMode == a.blendMode && lerp(a, b, 0.5f).blendMode == b.blendMode);
+            }
+
+            // 유리 위임 객체에 더한다.
+            imagine class LiquidGlassDelegate {
+                var highlight: Highlight?       // 기본값 null
+                var shadow: Shadow?             // 기본값 null
+                var innerShadow: InnerShadow?   // 기본값 null
+                val exportedBackdrop: LayerBackdrop   // §3
+            }
+        </code>
+
+        - **블렌드 모드 타입.** API 21 기기에서 `Highlight()`, `Shadow()`, `InnerShadow()` 를 만들어도
+          죽지 않아야 한다. `android.graphics.BlendMode` 는 API 29 다 (F19). 필드 타입이나 기본값에
+          그 클래스를 직접 쓰면 28 이하에서 객체를 만드는 순간 죽는다. 라이브러리 안에 작은 열거형을
+          두고 29 이상 전용 클래스에서 플랫폼 타입으로 바꾸는 것이 한 방법이다. 방법은 실행자가 정한다.
+        - **기본값은 `null` 이다.** 원본 `drawBackdrop` 은 하이라이트와 그림자가 기본으로 켜져 있고
+          `drawPlainBackdrop` 은 꺼져 있다. View 판은 꺼진 쪽을 기본으로 한다. 사용자가 고른 사용 예가
+          `glass.highlight = Highlight.Default`, `glass.shadow = Shadow.Default` 를 직접 대입한다.
+          이 대응을 KDoc 에 적는다.
+        - 세 프로퍼티는 대입하면 다음 프레임에 반영한다. 애니메이션 중에는 호출자가 프레임마다
+          새 객체를 대입한다 (원본의 `highlight = { Highlight.Default.copy(alpha = progress) }` 에 해당).
+
+        # §2. 그리기
+
+        원본의 세 노드를 줄 단위로 따라간다. 쌓이는 순서는 아래에서 위로 그림자, 묶음, 하이라이트,
+        안쪽 그림자다 (F6).
+
+        | 무엇 | 원본 | 요점 |
+        |---|---|---|
+        | 하이라이트 | `highlight/HighlightModifier.kt:87~133, 151~165` | 크기가 `(ceil(w)+2, ceil(h)+2)` 인 레이어에 (1,1) 만큼 옮겨서, 윤곽으로 자른 뒤 윤곽을 stroke 한다. 굵기는 `ceil(min(width px, min(w,h)/2)) * 2`. `BlurMaskFilter(blurRadius, NORMAL)`. 레이어에 `alpha` 와 `style.blendMode`. (-1,-1) 에 그린다 |
+        | 그림자 | `shadow/ShadowModifier.kt:73~111, 129~137` | 크기가 `ceil(w + 4r + ox) × ceil(h + 4r + oy)` 인 Offscreen 레이어. `(2r + ox, 2r + oy)` 로 옮겨 윤곽을 `BlurMaskFilter(r)` 로 칠하고, `(-ox, -oy)` 옮겨 윤곽을 `BlendMode.Clear` 로 뚫는다. (-2r, -2r) 에 그린다 |
+        | 안쪽 그림자 | `shadow/InnerShadowModifier.kt:78~133` | Offscreen 레이어에 `RenderEffect` 블러 `(r, r, DECAL)`. 윤곽으로 자르고 윤곽을 색으로 칠한 뒤 `(ox, oy)` 옮겨 `Clear` 로 뚫는다. 윤곽으로 자른 채 그린다. API 31 이상에서만 |
+
+        - 원본의 "레이어"는 `GraphicsLayer` 다. View 판에서는 `RenderNode` 나 `Canvas.saveLayer` 로 만든다.
+          어느 쪽이든 동등성 사례를 통과하면 된다.
+        - 하이라이트 셰이더는 `HighlightStyle.Default` 와 `Ambient` 에서 API 33 이상일 때만 페인트에 건다
+          (`highlight/HighlightStyle.kt:52~99`). uniform 이름과 값을 그대로 둔다.
+        - 결정 4 의 표를 따른다. 31~32 는 셰이더 없는 하이라이트, 29~30 은 안쪽 그림자 없음,
+          21~28 은 셋 다 없음이다.
+        - **그림자는 host 의 bounds 밖에 그려진다.** 부모의 `clipChildren` 이 `true` 면 잘린다.
+          그림자가 닿는 범위의 조상까지 해당한다. 라이브러리가 부모의 플래그를 몰래 바꾸지 않는다.
+          KDoc 에 적는다. 동등성 하네스와 테스트에서는 부모의 `clipChildren` 을 직접 끈다.
+
+        # §3. 내보내기 배경
+
+        유리가 자기 그림을 다른 유리의 배경으로 내준다. 원본의 `exportedBackdrop` 이다
+        (`DrawBackdropModifier.kt:327~334`).
+
+        - 내보내는 내용은 `onDrawBehind` → 배경 레이어 → `onDrawSurface` → `onDrawFront` 다.
+          **자식 내용은 넣지 않는다.**
+        - 원본은 바깥에서 만든 `LayerBackdrop` 을 인자로 받는다. View 판은 유리가 자기 것을 갖고
+          `exportedBackdrop` 으로 내준다. 처음 읽을 때부터 기록한다. 아무도 읽지 않으면 기록하지 않는다.
+        - **순환 규칙이 소스 컨테이너와 다르다.** 내보내기 배경은 자식을 담지 않으므로, 그 유리의
+          자손이 써도 순환이 아니다. 유리가 자기 자신의 내보내기 배경을 쓰면 순환이다.
+          10번의 순환 검사와 `canServe` 가 이 둘을 구분하게 한다.
+
+        # §4. 나머지 `Backdrop` 구현
+
+        <code id="backdrops" lang="text/x-pseudocode; variant=kotlin+imagine">
+            // 원본 backdrops/ 의 rememberXxx 에서 remember 를 뗀 것이다.
+
+            imagine function canvasBackdrop(onDraw: (canvas: Canvas) -> Unit): Backdrop {
+                requirements(`isCoordinatesDependent 는 false. 유리 좌표계에서 onDraw 를 부른다.`);
+                ensure(instrumentedTest("L23"), "유리가 움직여도 다시 기록하지 않는다");
+            }
+            imagine function combinedBackdrop(vararg backdrops: Backdrop): Backdrop {
+                requirements(`
+                    주어진 순서대로 그린다. isCoordinatesDependent 는 하나라도 true 면 true.
+                    canServe 는 전부가 true 일 때만 true.
+                `);
+                ensure(instrumentedTest("L22"), "나중에 준 것이 위에 그려진다");
+            }
+            imagine function Backdrop.withDraw(onDraw: (canvas: Canvas, drawBackdrop: (Canvas) -> Unit) -> Unit): Backdrop {
+                requirements(`원본 rememberBackdrop(backdrop, onDraw). isCoordinatesDependent 와 canServe 는 감싼 것을 따른다.`);
+            }
+        </code>
+
+        # §5. 계측 테스트 (10번 표에 이어서)
+
+        | ID | 상황 | 판정 |
+        |---|---|---|
+        | L20 | 표면색이 불투명한 부모 유리 안에, 부모의 `exportedBackdrop` 을 쓰는 자식 유리 | 자식 유리에 부모의 표면색이 보인다. 프로세스가 살아 있다 |
+        | L21 | 유리가 자기 `exportedBackdrop` 을 자기 `backdrop` 으로 씀 | `IllegalStateException` |
+        | L22 | 색이 다른 `canvasBackdrop` 둘을 `combinedBackdrop` 으로 묶음 | 나중 것의 색이 보인다 |
+        | L23 | `canvasBackdrop` 을 쓰는 유리에 이동 애니메이션 | 유리의 기록 횟수가 늘지 않는다 |
+        | L24 | 투명한 유리에 `Shadow`, 부모 `clipChildren = false` | bounds 바깥 픽셀이 어두워진다. 도형 안쪽 픽셀은 그림자 없는 화면과 같다 |
+        | L25 | `highlight`, `shadow`, `innerShadow` 가 전부 `null` | 10번의 L01 이 그대로 성립 |
+        | L26 | 배경을 스크롤하는 동안 셋을 전부 건 유리 | 유리의 기록 횟수가 늘지 않는다 (F24 가 장식이 붙어도 유지되는지) |
+
+        # §6. 동등성 사례 (10번 표에 이어서)
+
+        이번에는 Compose 쪽을 `drawBackdrop` 으로 그린다. 켜지 않을 장식은 `null` 로 명시한다.
+
+        | ID | 사례 |
+        |---|---|
+        | P20 | `Highlight.Default` |
+        | P21 | `Highlight.Ambient` |
+        | P22 | `Highlight.Plain` |
+        | P23 | `Highlight(width = 2.dp, blurRadius = 1.dp, alpha = 0.6f, style = HighlightStyle.Default(angle = 120f, falloff = 2f))` |
+        | P24 | `Shadow.Default` |
+        | P25 | `Shadow(radius = 12.dp, offset = DpOffset(4.dp, 8.dp), color = 검정 알파 0.3, alpha = 0.8f)` |
+        | P26 | `InnerShadow.Default` |
+        | P27 | `InnerShadow(radius = 8.dp, alpha = 0.6f)` |
+        | P28 | 10번 P11 의 효과에 `Highlight.Default` 와 `Shadow.Default` — 원본 `drawBackdrop` 기본값으로 그린 `LiquidButton` |
+        | P29 | 부모 유리가 `exportedBackdrop` 을 내주고 그 위의 작은 유리가 받아 쓴다 (`GlassPlaygroundContent.kt:125~137` 의 구조) |
+        | P30 | `combinedBackdrop(소스, canvasBackdrop { 반투명 사각형 })` |
+        | P31 | 유리에 스케일 1.2, Z 회전 15도, 이동. Compose 쪽은 `layerBlock`, View 쪽은 host 의 변환 속성 |
+        | P32 | `onDrawBackdrop` 에서 배경을 그린 뒤 반투명 사각형을 덧그림. 효과가 사각형에도 걸려야 한다 |
+        | P33 | `RoundedRectangle(32.dp)` (Continuous) 에 P20, P24, P26 을 전부 |
+
+        - P24, P25, P28, P33 의 비교 영역은 그림자가 닿는 범위까지 넓힌다.
+        - P31 에서 원본의 좌표 처리는 스케일과 Z 회전까지 맞다 (F14 의 구멍은 조상의 변환이다).
+          어긋나면 원본 쪽 수식부터 확인한다.
+    </specs>
+
+    <constraints>
+        # 조용히 깨지는 곳
+
+        - **하이라이트 셰이더의 `cornerRadii` 는 도형의 실제 반경이 아니다.** 원본은 항상
+          `min(w, h) / 2` 를 네 모서리에 넣는다. `HighlightNode` 가 `createShader` 에 실제 도형이 아니라
+          캐시용 래퍼(`shapeProvider.shape`)를 넘기고 (`highlight/HighlightModifier.kt:156~161`),
+          `getCornerRadii` 는 `CornerBasedShape` 가 아니면 `maxRadius` 를 돌려주기 때문이다
+          (`highlight/HighlightStyle.kt:115~118`). 원본의 버그일 수 있다. **그래도 그대로 옮긴다.**
+          실제 반경을 넣으면 더 그럴듯해 보이지만 P20, P21, P23, P33 이 어긋난다. 보고서에
+          "원본 동작을 그대로 옮긴 곳"으로 적는다. 고칠지는 사용자가 정한다.
+        - **`lens` 는 실제 도형을 받는다.** 위와 헷갈리지 않는다 (`DrawBackdropModifier.kt:249`).
+        - **그림자의 `Clear` 는 레이어 안에서만 뚫어야 한다.** 레이어 없이 `Clear` 를 칠하면 뒤 화면까지
+          뚫린다. 불투명한 배경 위에서는 검게, 창이 투명하면 구멍으로 보인다. L24 와 P24 가 잡는다.
+        - **기본값과 API 28 이하.** §1 의 블렌드 모드 타입. 폰에서는 드러나지 않는다.
+        - **내보내기 배경에 자식을 넣는다.** 자식 유리가 그 배경을 쓰면 순환이 되어 죽는다 (F26). L20 이 잡는다.
+        - **하이라이트의 2px 여유.** 레이어를 `(w+2, h+2)` 로 잡고 (1,1) 옮기는 것을 빼면 가장자리
+          안티에일리어싱이 한 줄 잘린다. 눈에는 거의 안 보이고 P20 의 `max(d)` 에만 나온다.
+    </constraints>
+
+    <acceptance>
+        # 완료 판정
+
+        `Prompts/00-base.xml` 의 `code#env` 로 환경을 잡은 셸에서 돌린다.
+
+        <code id="accept" lang="sh">
+            # 1. 빌드와 lint
+            sh ./gradlew :liquidglass:assembleRelease :liquidglass:lintRelease
+
+            # 2. Compose 가 섞이지 않았는지. 출력이 없어야 한다.
+            grep -rn -E 'androidx\.compose|org\.jetbrains\.compose|com\.kyant' liquidglass/src/main
+
+            # 3. 계측 테스트 L01~L18, L20~L26 (폰)
+            sh ./gradlew :liquidglass:connectedDebugAndroidTest
+
+            # 4. 동등성 P00~P17, P20~P33, S01 (폰)
+            sh ./gradlew :parity:connectedDebugAndroidTest
+
+            # 5. API 29 이상 클래스를 참조하는 클래스 목록
+            #    release 클래스 디렉터리에서 javap -c -p 로 바이트코드를 뽑아
+            #    android/graphics/(BlendMode|RenderNode|RecordingCanvas|RenderEffect|RuntimeShader) 를 찾는다.
+
+            # 6. 기존 모듈을 건드리지 않았는지. 출력이 없어야 한다.
+            git status --short -- backdrop app androidApp iosApp
+        </code>
+
+        - 3 과 4 는 전부 통과해야 한다. 10번의 사례도 다시 통과해야 한다.
+        - 5 의 목록에 든 클래스마다 둘 중 하나를 보고서에 적는다. `@RequiresApi` 를 단 분리 클래스이거나,
+          21~28 경로에서 로드되지 않는다는 근거다. `Highlight`, `Shadow`, `InnerShadow`,
+          `HighlightStyle` 의 구현 클래스가 목록에 있으면 실패다.
+        - `code#decor-types`, `code#backdrops` 의 `ensure` 를 테스트로 옮기고 통과 여부를 적는다.
+        - 원본 공개 API 와 View 판의 대응표를 만든다. 원본 `backdrop/src/commonMain` 의 공개 선언을
+          전부 나열하고 View 판의 대응 선언, 또는 "만들지 않음"과 그 이유를 적는다. 50번이 README 에 쓴다.
+    </acceptance>
+
+    <closing>
+        - 스펙 한 절이 끝날 때마다 커밋한다.
+        - `Prompts/20-library-decorations.report.md` 를 쓴다. 형식은 `Prompts/00-base.xml` 의
+          `<verification>` 을 따른다. 동등성 수치 표, 5번의 클래스 목록과 근거, API 대응표를 넣는다.
+        - "원본 동작을 그대로 옮긴 곳"을 따로 적는다. 하이라이트의 `cornerRadii` 가 들어간다.
+        - "확인하지 못한 것"에 API 33 미만 계층을 계층별로 적는다.
+        - 폰에서 `:parity` 와 테스트 APK 를 지운다.
+    </closing>
+</agent-task>

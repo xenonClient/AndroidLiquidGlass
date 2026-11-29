@@ -1,0 +1,215 @@
+<agent-task mode="execute">
+    <status>
+        # 실행 지시서 — 확정됨
+
+        30번이 앱의 뼈대와 컴포넌트 4종, 화면 5개를 만들었다. 이 단계는 남은 화면 9개다.
+
+        새 메커니즘이 필요한 화면은 셋이다. `AdaptiveLuminanceGlass` 는 배경 픽셀을 읽어 내야 하고,
+        `LockScreen` 은 텍스처를 받는 사용자 셰이더를 쓰고, 변환 제스처(이동·확대·회전)를 쓰는 화면이 둘 있다.
+        나머지는 30번의 재료로 조립한다.
+
+        30번과 원칙이 같다. **원본의 숫자와 순서를 그대로 옮긴다.**
+    </status>
+
+    <prerequisite path="Prompts/00-base.xml">
+        먼저 읽는다. 이 지시서의 "결정 N", "FN", "PN" 은 그 파일의 번호다.
+    </prerequisite>
+
+    <prerequisite path="Prompts/30-catalog-foundation.xml" state="done">
+        `Prompts/30-catalog-foundation.report.md` 를 읽는다. 다음을 확인한다.
+
+        - 30번의 "고쳐야 할 차이"가 남아 있지 않은지. 남아 있으면 그것부터 닫는다.
+        - 대조 스크립트의 경로와 쓰는 법.
+        - 사용자가 손으로 확인한 결과가 보고서나 대화에 있는지. 스프링과 드래그의 느낌이 원본과 다르다는
+          지적이 있었다면 화면을 더 쌓기 전에 고친다.
+
+        30번 §3 의 대응표와 `<constraints>` 가 이 단계에도 그대로 걸린다.
+    </prerequisite>
+
+    <objective>
+        # 카탈로그의 남은 화면 9개를 View 로 옮긴다
+
+        ## 범위
+
+        1. 화면: `Dialog`, `LockScreen`, `ControlCenter`, `Magnifier`, `GlassPlayground`,
+           `AdaptiveLuminanceGlass`, `ProgressiveBlur`, `ScrollContainer`, `LazyScrollContainer`.
+        2. 그 화면들만 쓰는 유틸: 가속도 센서, SDF 셰이더, 변환 제스처, 배경 읽어 내기.
+        3. 화면 14개 전체의 대조 시트와 성능 측정.
+
+        ## 제외
+
+        - **원본에 없는 화면이나 옵션.** 더하지 않는다.
+        - **원본 카탈로그 수정** (결정 2).
+        - **androidx 와 XML 레이아웃** (결정 8).
+        - **라이브러리 공개 API 변경.** 30번과 같다. 버그는 `:liquidglass` 에서 고치고 테스트를 붙인다.
+          공개 API 를 바꿔야 하면 멈추고 묻는다.
+    </objective>
+
+    <reference name="원본 인벤토리" role="옮길 대상">
+        경로는 `app/src/commonMain/kotlin/com/kyant/backdrop/catalog/` 기준이다.
+
+        | 파일 | 줄 | 눈여겨볼 것 |
+        |---|---|---|
+        | `destinations/DialogContent.kt` | 139 | 같은 창 안에 얹는 유리 다이얼로그다. 별도 창(`Dialog`)이 아니다 (F38). `colorControls`, `blur`, `lens(depthEffect)`, `BlendMode.Plus` |
+        | `destinations/LockScreenContent.kt` | 80 | `drawPlainBackdrop` 과 `onDrawBackdrop`. `rememberSdfShader(clock_sdf)` 로 시계 모양 굴절 |
+        | `utils/SdfShader.kt`, `app/src/androidMain/.../utils/SdfShader.android.kt` | 75, 43 | `runtimeShaderEffect` 안에서 `setInputBuffer("sdfTex", BitmapShader)` 로 텍스처를 넣는다 |
+        | `destinations/ControlCenterContent.kt` | 443 | `drawBackdrop` 호출이 11곳이고 전부 `layerBlock` 과 `highlight` 를 쓴다. `colorFilter` 8곳, 스프링 넷. 가속도 센서로 하이라이트 각도를 바꾼다 |
+        | `utils/UISensor.kt`, `app/src/androidMain/.../utils/UISensor.kt` | 18, 69 | 가속도계 값에 0.5 저역 필터 |
+        | `destinations/MagnifierContent.kt` | 108 | 소스가 둘 더 있다 (`contentBackdrop`, `cursorBackdrop`). `rememberCombinedBackdrop(backdrop, contentBackdrop, cursorBackdrop)`, `onDrawBackdrop`, `innerShadow`, `chromaticAberration`, `depthEffect` |
+        | `destinations/GlassPlaygroundContent.kt` | 241 | `LiquidSlider` 여섯으로 파라미터를 바꾼다. 시트 유리가 `exportedBackdrop` 을 내주고 시트 안의 컨트롤이 받는다 (`:125~137`). 변환 제스처 |
+        | `destinations/AdaptiveLuminanceGlassContent.kt` | 163 | `onDrawBackdrop` 에서 배경을 다른 레이어에 한 번 더 기록하고 (`:122~125`), 루프에서 `toImageBitmap()` 으로 읽는다 (`:56~79`). 5×5 로 줄여 평균 휘도를 구하고 `tween(1000)` 으로 색과 효과를 바꾼다. 애니메이션이 끝나면 다시 읽는다. 유리에 이동·확대·회전 |
+        | `destinations/ProgressiveBlurContent.kt` | 71 | `runtimeShaderEffect("AlphaMask", ...)`. 도형은 사각형 |
+        | `destinations/ScrollContainerContent.kt` | 52 | 스크롤되는 내용 **안에** 유리가 있고, 배경은 스캐폴드의 이미지다. 유리가 매 프레임 움직인다 (F25) |
+        | `destinations/LazyScrollContainerContent.kt` | 55 | `LazyColumn`. 항목이 재활용된다 |
+
+        자산: `app/src/commonMain/composeResources/drawable/clock_sdf.webp`.
+        Compose 의 레이어 읽어 내기 구현: Gradle 캐시의 `ui-graphics-android-1.11.4-sources.jar` 안
+        `androidx/compose/ui/graphics/layer/LayerSnapshot.android.kt` (219줄).
+    </reference>
+
+    <specs>
+        # §1. 유틸
+
+        <code id="utils" lang="text/x-pseudocode; variant=kotlin+imagine">
+            // package io.github.xenonclient.liquidglass.catalog.utils
+
+            imagine class UISensor(context: Context) {
+                requirements(`원본 UISensor.android.kt. 가속도계, SENSOR_DELAY_UI, 계수 0.5 저역 필터. 화면이 보일 때만 등록한다.`);
+                val gravityAngle: Float      // 초기값 45f
+                val gravityX: Float; val gravityY: Float
+                var onChanged: (() -> Unit)?
+                imagine fun start(); imagine fun stop()
+            }
+
+            imagine class SdfShader(sdfBitmap: Bitmap) {
+                requirements(`원본 SdfShader.kt 의 AGSL 문자열과 uniform 을 그대로 옮긴다. API 33 미만에서는 아무것도 하지 않는다.`);
+                imagine fun BackdropEffectScope.apply(refractionHeight: Float, lightAngle: Float)
+            }
+
+            imagine class TransformGestureDetector(view: View,
+                    onGesture: (centroidX: Float, centroidY: Float, panX: Float, panY: Float, zoom: Float, rotation: Float) -> Unit) {
+                requirements(`
+                    Compose detectTransformGestures 와 같은 값을 준다. 손가락 하나면 이동만, 둘 이상이면
+                    무게중심의 이동, 무게중심까지 평균 거리의 비(zoom), 평균 각도 변화(rotation, 도)다.
+                    panZoomLock 은 false 다. 터치 슬롭을 넘은 뒤부터 준다.
+                `);
+                ensure(unitTest("G01"), "두 점을 중심 기준으로 1도씩 90도 돌리면 rotation 의 합이 80~90 이고 zoom 의 곱이 0.95~1.05 다");
+                ensure(unitTest("G02"), "두 점의 간격을 조금씩 두 배로 벌리면 zoom 의 곱이 1.8~2.0 이고 rotation 의 합의 절댓값이 2 이하다");
+                // hint: 슬롭을 넘기 전의 움직임은 버려진다. 그래서 합과 곱이 딱 90, 2 가 아니다.
+            }
+
+            imagine function readBackdropLuminance(node: android.graphics.RenderNode, width: Int, height: Int,
+                                                   onResult: (averageLuminance: Float) -> Unit) {
+                requirements(`
+                    RenderNode 에 기록된 그림을 비트맵으로 읽어 5x5 로 줄이고 평균 휘도를 구한다.
+                    계수는 원본과 같다 (0.2126, 0.7152, 0.0722).
+                    소프트웨어 캔버스로는 RenderNode 를 그릴 수 없다 (F27). 하드웨어로 그려서 읽는다.
+                    Compose 의 LayerSnapshot.android.kt 가 같은 일을 한다. 방법을 참고한다.
+                `);
+                ensure(instrumentedTest("C01"), "흰색으로 채운 노드는 0.99 이상");
+                ensure(instrumentedTest("C01"), "검정으로 채운 노드는 0.01 이하");
+                ensure(instrumentedTest("C01"), "#808080 으로 채운 노드는 0.49~0.51. 감마를 풀지 않은 값이다");
+            }
+        </code>
+
+        - **배경 읽어 내기는 실증하지 않은 동작이다.** 창의 트리에 걸려 있는 노드(소스)를 참조하는 노드를
+          다른 하드웨어 렌더러로 그려서 읽어야 한다. 원본이 Compose 로 같은 일을 하고 있으므로 될 것으로 본다.
+          안 되면 우회하지 말고 멈춘다. `PixelCopy` 로 창을 찍는 것은 유리 자체가 같이 찍혀서 뜻이 달라진다.
+          그것은 회피안이지 같은 기능이 아니다. 사용자에게 묻는다.
+        - 휘도는 원본처럼 0~255 값을 255 로 나눈 뒤 가중 평균한다. 감마를 풀지 않는다
+          (`AdaptiveLuminanceGlassContent.kt:59~68`).
+
+        # §2. 화면 9개
+
+        - 화면마다 원본 파일을 열어 놓고 옮긴다. 유리의 개수, 겹치는 순서, 효과 블록, 크기, 색, 스프링 상수를 그대로 둔다.
+        - `LazyScrollContainer` 는 프레임워크의 `ListView` 로 만든다. 항목 뷰가 재활용될 때 유리의 `backdrop` 이
+          유지되는지 본다.
+        - `ScrollContainer` 와 `LazyScrollContainer` 의 유리는 스크롤 내용 안에 있다. 배경은 스크롤 내용 **바깥**의
+          스캐폴드 이미지다. 그래서 순환이 아니다. 스크롤 내용 자체를 소스로 쓰지 않는다 (F26).
+        - `ControlCenter` 는 센서 값이 바뀔 때마다 하이라이트를 다시 대입한다. 화면을 떠나면 센서를 끈다.
+        - `GlassPlayground` 의 슬라이더는 값이 바뀔 때마다 대상 유리의 `invalidateEffects()` 를 부른다.
+        - `Dialog` 는 같은 창 안의 오버레이로 만든다. `android.app.Dialog` 를 쓰면 창이 달라져서
+          뒤 화면이 비치지 않는다 (F38).
+
+        # §3. 대조와 성능
+
+        - 30번의 대조 스크립트에 화면 9개를 더한다. 화면 14개 전부의 첫 상태를 찍는다.
+        - 추가로 찍을 상태:
+          `GlassPlayground` 는 슬라이더 하나를 끝까지 민 뒤,
+          `Magnifier` 는 돋보기를 화면 가운데로 끈 뒤,
+          `ScrollContainer` 는 반쯤 스크롤한 뒤다. 두 앱에 같은 `adb shell input swipe` 를 준다.
+        - **성능.** `ScrollContainer`, `LazyScrollContainer`, `ControlCenter` 에서 두 앱에 같은 스와이프를
+          5초 동안 반복해 주고 `adb shell dumpsys gfxinfo <패키지>` 의 Janky 비율, p50, p90, p99 를 적는다.
+          재기 전에 `dumpsys gfxinfo <패키지> reset` 을 한다.
+          View 판의 Janky 비율이 원본보다 5%p 넘게 높으면 "고쳐야 할 차이"다.
+    </specs>
+
+    <constraints>
+        # 조용히 깨지는 곳
+
+        - **스크롤 내용을 소스로 쓴다.** 유리가 그 안에 있으면 순환이다. `canServe` 가 `false` 를 주거나
+          예외가 난다. "되게 하려고" 유리를 평면으로 내리면 화면은 뜨지만 유리가 아니다. 대조 시트에서 드러난다.
+        - **센서를 끄지 않는다.** 화면을 떠난 뒤에도 값이 들어와 사라진 뷰를 건드린다. 당장은 아무 일도 없다.
+          화면을 오가며 `adb logcat` 을 본다.
+        - **휘도 계산에서 감마를 푼다.** 더 정확해 보이지만 원본과 다른 값이 나와서 글자색이 바뀌는 지점이 달라진다.
+        - **변환 제스처의 회전 단위.** Compose 는 도(degree)를 준다. `atan2` 는 라디안이다. G01 이 잡는다.
+        - **`ListView` 재활용.** 재활용된 항목의 유리가 이전 위치의 배경을 한 프레임 보여 줄 수 있다.
+          빠르게 스크롤하면서 본다. 위치 추적(F25)이 붙어 있으면 생기지 않는다.
+        - **유리가 열 개를 넘는다.** `ControlCenter` 는 F30 의 한계 근처다. 원본에 없는 유리를 더하지 않는다.
+          원본이 `drawBackdrop` 하나로 그린 것을 유리 둘로 쪼개지 않는다.
+        - 30번의 `<constraints>` 가 전부 그대로 걸린다. `scale` 의 기준점, 프레임 반영, `INVISIBLE`.
+    </constraints>
+
+    <acceptance>
+        # 완료 판정
+
+        `Prompts/00-base.xml` 의 `code#env` 로 환경을 잡은 셸에서 돌린다.
+
+        <code id="accept" lang="sh">
+            # 1. 빌드
+            sh ./gradlew :catalog:assembleDebug :catalog:lintDebug
+
+            # 2. androidx, Compose, XML 레이아웃이 없는지. 셋 다 출력이 없어야 한다.
+            sh ./gradlew -q :catalog:dependencies --configuration debugRuntimeClasspath | grep -i -E 'compose|kyant|androidx' | grep -v 'androidx.annotation'
+            grep -rn -E '^import (androidx|com\.kyant|org\.jetbrains\.compose)' catalog/src/main
+            find catalog/src/main/res -path '*layout*' -name '*.xml'
+
+            # 3. 단위 테스트 A01, A02, G01, G02
+            sh ./gradlew :catalog:testDebugUnitTest
+
+            # 4. 계측 테스트. 라이브러리 전체와 C01 (폰)
+            sh ./gradlew :liquidglass:connectedDebugAndroidTest :parity:connectedDebugAndroidTest :catalog:connectedDebugAndroidTest
+
+            # 5. 화면 14개를 destination extra 로 하나씩 띄운다. FATAL 과 SIGSEGV 가 없어야 한다.
+            adb logcat -c
+            for d in Home Buttons Toggle Slider BottomTabs Dialog LockScreen ControlCenter Magnifier \
+                     GlassPlayground AdaptiveLuminanceGlass ProgressiveBlur ScrollContainer LazyScrollContainer; do
+                adb shell am start -W -S -n io.github.xenonclient.liquidglass.catalog/.MainActivity --es destination "$d" > /dev/null
+                sleep 2
+            done
+            adb logcat -d | grep -E 'FATAL EXCEPTION|Fatal signal'
+
+            # 6. 대조 시트와 성능 수치 (폰)
+            ls build/reports/catalog/
+
+            # 7. 원본을 건드리지 않았는지. 출력이 없어야 한다.
+            git status --short -- backdrop app androidApp iosApp
+        </code>
+
+        - 5 의 액티비티 이름은 30번이 만든 실제 이름으로 바꾼다.
+        - 6 의 그림을 화면마다 직접 열어 본다. 30번과 같이 "예상한 차이"와 "고쳐야 할 차이"로 나눠 적는다.
+          고쳐야 할 차이가 남아 있으면 끝난 것이 아니다.
+        - `code#utils` 의 `ensure` 통과 여부를 보고서에 적는다.
+    </acceptance>
+
+    <closing>
+        - 유틸 하나, 화면 하나 단위로 커밋한다.
+        - `Prompts/40-catalog-destinations.report.md` 를 쓴다. 형식은 `Prompts/00-base.xml` 의 `<verification>` 을 따른다.
+          성능 수치는 화면별로 원본과 View 판을 나란히 표로 적는다.
+        - "사용자가 손으로 확인할 것"을 화면마다 한 줄씩 적는다. 변환 제스처가 들어간 두 화면,
+          `ControlCenter` 의 기울임 반응, `AdaptiveLuminanceGlass` 의 글자색 전환이 들어간다.
+        - 폰에 `:catalog` 와 원본 카탈로그를 남겨 둔다. `:parity` 와 테스트 APK 는 지운다.
+        - **50번으로 넘어가기 전에 사용자에게 알린다.** 50번은 Compose 판을 지운다. 되돌리기 번거로운 단계다.
+          사용자가 화면 14개를 직접 써 보고 좋다고 한 뒤에 시작한다.
+    </closing>
+</agent-task>
