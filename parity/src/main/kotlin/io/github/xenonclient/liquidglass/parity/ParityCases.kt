@@ -19,8 +19,50 @@ data class GlassSpec(
     val shape: ShapeSpec,
     val effects: List<EffectSpec>,
     /** `LiquidButton.kt:91~99`: a Hue-blended tint and the same tint at 0.75 alpha. */
-    val surfaceTint: Int? = null
+    val surfaceTint: Int? = null,
+    /** A plain fill drawn in `onDrawSurface`. */
+    val surfaceColor: Int? = null,
+    val highlight: HighlightSpec? = null,
+    val shadow: ShadowSpec? = null,
+    val innerShadow: InnerShadowSpec? = null,
+    /** Compose: `layerBlock`. View: the host's transformation properties. */
+    val transform: TransformSpec? = null,
+    /** The backdrop is `combinedBackdrop(source, canvasBackdrop { this rectangle })`. */
+    val combinedRect: RectSpec? = null,
+    /** `onDrawBackdrop` draws the backdrop, then this rectangle. */
+    val backdropOverlay: RectSpec? = null,
+    /** A glass inside this one, showing this glass's exported backdrop. Coordinates are relative. */
+    val child: GlassSpec? = null
 )
+
+data class RectSpec(val color: Int, val left: Float, val top: Float, val width: Float, val height: Float)
+
+data class TransformSpec(val scale: Float, val rotationZ: Float, val translationX: Float, val translationY: Float)
+
+sealed interface HighlightSpec {
+    data object Default : HighlightSpec
+    data object Ambient : HighlightSpec
+    data object Plain : HighlightSpec
+    data class Custom(
+        val widthDp: Float,
+        val blurRadiusDp: Float,
+        val alpha: Float,
+        val angle: Float,
+        val falloff: Float
+    ) : HighlightSpec
+}
+
+/** `null` fields take the original defaults. [colorAlpha] is the alpha of a black color. */
+data class ShadowSpec(
+    val radiusDp: Float? = null,
+    val offsetXDp: Float? = null,
+    val offsetYDp: Float? = null,
+    val colorAlpha: Float? = null,
+    val alpha: Float? = null
+)
+
+/** `null` fields take the original defaults. */
+data class InnerShadowSpec(val radiusDp: Float? = null, val alpha: Float? = null)
 
 sealed interface ShapeSpec {
     data object Rectangle : ShapeSpec
@@ -80,6 +122,14 @@ object ParityCases {
             surfaceTint = surfaceTint
         )
 
+    /** The glass the decoration cases draw on: no effects, so only the decoration differs. */
+    private fun decorated(
+        highlight: HighlightSpec? = null,
+        shadow: ShadowSpec? = null,
+        innerShadow: InnerShadowSpec? = null,
+        shape: ShapeSpec = ShapeSpec.Rounded(24f)
+    ) = glass(shape).copy(highlight = highlight, shadow = shadow, innerShadow = innerShadow)
+
     private val liquidButton = arrayOf(
         EffectSpec.Vibrancy,
         EffectSpec.Blur(2f),
@@ -107,7 +157,67 @@ object ParityCases {
         ),
         ParityCase("P15", glass(ShapeSpec.Capsule(), *liquidButton, surfaceTint = 0xFF0088FF.toInt())),
         ParityCase("P16", glass(ShapeSpec.Rectangle, EffectSpec.Blur(8f, decal = true))),
-        ParityCase("P17", glass(ShapeSpec.Capsule(), EffectSpec.Vibrancy, EffectSpec.Blur(8f), EffectSpec.Lens(24f, 24f)))
+        ParityCase("P17", glass(ShapeSpec.Capsule(), EffectSpec.Vibrancy, EffectSpec.Blur(8f), EffectSpec.Lens(24f, 24f))),
+
+        ParityCase("P20", decorated(highlight = HighlightSpec.Default)),
+        ParityCase("P21", decorated(highlight = HighlightSpec.Ambient)),
+        ParityCase("P22", decorated(highlight = HighlightSpec.Plain)),
+        ParityCase("P23", decorated(highlight = HighlightSpec.Custom(2f, 1f, 0.6f, angle = 120f, falloff = 2f))),
+        ParityCase("P24", decorated(shadow = ShadowSpec())),
+        ParityCase("P25", decorated(shadow = ShadowSpec(12f, 4f, 8f, colorAlpha = 0.3f, alpha = 0.8f))),
+        ParityCase("P26", decorated(innerShadow = InnerShadowSpec())),
+        ParityCase("P27", decorated(innerShadow = InnerShadowSpec(radiusDp = 8f, alpha = 0.6f))),
+        ParityCase(
+            "P28",
+            glass(ShapeSpec.Capsule(), *liquidButton).copy(highlight = HighlightSpec.Default, shadow = ShadowSpec())
+        ),
+        // GlassPlaygroundContent.kt:125~137: a sheet exporting its backdrop to a control inside it.
+        ParityCase(
+            "P29",
+            GlassSpec(
+                left = 90,
+                top = 760,
+                width = 900,
+                height = 640,
+                shape = ShapeSpec.Rounded(32f),
+                effects = listOf(EffectSpec.Vibrancy, EffectSpec.Blur(4f), EffectSpec.Lens(16f, 32f)),
+                surfaceColor = 0x80FFFFFF.toInt(),
+                highlight = HighlightSpec.Plain,
+                child = GlassSpec(
+                    left = 120,
+                    top = 220,
+                    width = 420,
+                    height = 160,
+                    shape = ShapeSpec.Capsule(),
+                    effects = listOf(EffectSpec.Blur(2f), EffectSpec.Lens(10f, 14f)),
+                    highlight = HighlightSpec.Ambient
+                )
+            )
+        ),
+        ParityCase(
+            "P30",
+            glass(ShapeSpec.Rounded(32f), EffectSpec.Vibrancy, EffectSpec.Blur(4f))
+                .copy(combinedRect = RectSpec(0x8000C853.toInt(), 120f, 60f, 360f, 200f))
+        ),
+        ParityCase(
+            "P31",
+            glass(ShapeSpec.Capsule(), *liquidButton)
+                .copy(transform = TransformSpec(scale = 1.2f, rotationZ = 15f, translationX = 40f, translationY = -30f))
+        ),
+        ParityCase(
+            "P32",
+            glass(ShapeSpec.Rounded(32f), EffectSpec.Blur(8f), EffectSpec.Lens(16f, 32f))
+                .copy(backdropOverlay = RectSpec(0x80FF1744.toInt(), 80f, 80f, 300f, 160f))
+        ),
+        ParityCase(
+            "P33",
+            decorated(
+                highlight = HighlightSpec.Default,
+                shadow = ShadowSpec(),
+                innerShadow = InnerShadowSpec(),
+                shape = ShapeSpec.Rounded(32f)
+            )
+        )
     )
 
     fun byId(id: String): ParityCase = all.first { it.id == id }

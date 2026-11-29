@@ -3,7 +3,9 @@ package io.github.xenonclient.liquidglass.parity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.View
@@ -21,6 +23,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 
 /**
  * Draws each case with the Compose library and with the View library, captures the screen, and
@@ -47,7 +50,13 @@ class ParityTest(private val case: ParityCase) {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
-    private class Capture(val screen: Bitmap, val contentLeft: Int, val contentTop: Int, val bottomInset: Int)
+    private class Capture(
+        val screen: Bitmap,
+        val contentLeft: Int,
+        val contentTop: Int,
+        val bottomInset: Int,
+        val density: Float
+    )
 
     private fun capture(impl: String): Capture {
         val intent = Intent(instrumentation.targetContext, ParityActivity::class.java)
@@ -58,14 +67,16 @@ class ParityTest(private val case: ParityCase) {
             SystemClock.sleep(700)
             val location = IntArray(2)
             var bottomInset = 0
+            var density = 1f
             scenario.onActivity {
+                density = it.resources.displayMetrics.density
                 val content = it.findViewById<View>(android.R.id.content)
                 content.getLocationOnScreen(location)
                 bottomInset = content.rootWindowInsets.getInsets(WindowInsets.Type.systemBars()).bottom
             }
             val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
             val screen = if (shot.config == Bitmap.Config.ARGB_8888) shot else shot.copy(Bitmap.Config.ARGB_8888, false)
-            return Capture(screen, location[0], location[1], bottomInset)
+            return Capture(screen, location[0], location[1], bottomInset, density)
         }
     }
 
@@ -84,11 +95,12 @@ class ParityTest(private val case: ParityCase) {
         assertEquals("content origin differs", compose.contentLeft to compose.contentTop, view.contentLeft to view.contentTop)
 
         val glass = case.glass ?: referenceGlass
+        val reach = drawnBounds(glass, compose.density)
         val region = Rect(
-            compose.contentLeft + glass.left - MARGIN,
-            compose.contentTop + glass.top - MARGIN,
-            compose.contentLeft + glass.left + glass.width + MARGIN,
-            compose.contentTop + glass.top + glass.height + MARGIN
+            compose.contentLeft + floor(reach.left).toInt() - MARGIN,
+            compose.contentTop + floor(reach.top).toInt() - MARGIN,
+            compose.contentLeft + ceil(reach.right).toInt() + MARGIN,
+            compose.contentTop + ceil(reach.bottom).toInt() + MARGIN
         )
         check(region.intersect(0, 0, compose.screen.width, compose.screen.height))
 
@@ -121,6 +133,34 @@ private fun differingBounds(a: Bitmap, b: Bitmap, rect: Rect): Rect? {
         if (a.getPixel(x, y) != b.getPixel(x, y)) {
             if (bounds == null) bounds = Rect(x, y, x + 1, y + 1) else bounds.union(x, y)
         }
+    }
+    return bounds
+}
+
+/**
+ * The area a glass draws into, in content coordinates: its bounds after its transformation
+ * (pivot at the center), widened by how far its shadow reaches.
+ */
+fun drawnBounds(glass: GlassSpec, density: Float): RectF {
+    val bounds = RectF(
+        glass.left.toFloat(),
+        glass.top.toFloat(),
+        (glass.left + glass.width).toFloat(),
+        (glass.top + glass.height).toFloat()
+    )
+    glass.transform?.let { t ->
+        val matrix = Matrix()
+        matrix.postScale(t.scale, t.scale, bounds.centerX(), bounds.centerY())
+        matrix.postRotate(t.rotationZ, bounds.centerX(), bounds.centerY())
+        matrix.postTranslate(t.translationX, t.translationY)
+        matrix.mapRect(bounds)
+    }
+    glass.shadow?.let { s ->
+        val radius = (s.radiusDp ?: 24f) * density
+        val offsetX = (s.offsetXDp ?: 0f) * density
+        val offsetY = (s.offsetYDp ?: ((s.radiusDp ?: 24f) / 6f)) * density
+        val reach = radius * 2f + maxOf(abs(offsetX), abs(offsetY))
+        bounds.inset(-reach, -reach)
     }
     return bounds
 }
