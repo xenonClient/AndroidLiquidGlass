@@ -66,6 +66,10 @@ fun Context.text(value: String, color: Int, sizeSp: Float, weight: Int = 400): T
         setTextColor(color)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
         includeFontPadding = false
+        // BasicText breaks lines greedily and does not hyphenate (LineBreak.Simple, Hyphens.None);
+        // TextView balances the paragraph by default and wraps some lines earlier.
+        breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
+        hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
         typeface = if (Build.VERSION.SDK_INT >= 28) {
             Typefaces28.create(weight)
         } else if (weight >= 500) {
