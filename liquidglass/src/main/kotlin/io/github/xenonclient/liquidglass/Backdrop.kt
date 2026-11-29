@@ -78,6 +78,17 @@ class BackdropDrawScope internal constructor() {
         this.height = height
     }
 
+    /** Runs [block] with [canvas] as the canvas, then restores the previous one. */
+    internal inline fun withCanvas(canvas: Canvas, block: () -> Unit) {
+        val previous = _canvas
+        _canvas = canvas
+        try {
+            block()
+        } finally {
+            _canvas = previous
+        }
+    }
+
     internal fun clear() {
         _canvas = null
         _glass = null
