@@ -1,0 +1,396 @@
+package io.github.xenonclient.liquidglass
+
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.os.Build
+import android.view.View
+import android.view.ViewTreeObserver
+import io.github.xenonclient.liquidglass.internal.GlassEffectApi31
+import io.github.xenonclient.liquidglass.internal.GlassNodes
+import io.github.xenonclient.liquidglass.internal.isRenderEffectSupported
+import io.github.xenonclient.liquidglass.internal.isRenderNodeSupported
+import io.github.xenonclient.liquidglass.shapes.Rectangle
+import io.github.xenonclient.liquidglass.shapes.Shape
+import io.github.xenonclient.liquidglass.shapes.ShapeOutline
+import io.github.xenonclient.liquidglass.shapes.resolveShapeOutline
+
+/**
+ * Draws [host] as a glass: the [backdrop] seen through [effects], clipped to [shape], with the
+ * host's own drawing on top.
+ *
+ * The host forwards these calls and does nothing else:
+ *
+ * ```
+ * override fun draw(canvas: Canvas) = delegate.draw(canvas) { super.draw(it) }
+ * override fun onAttachedToWindow() { super.onAttachedToWindow(); delegate.onAttachedToWindow() }
+ * override fun onDetachedFromWindow() { super.onDetachedFromWindow(); delegate.onDetachedFromWindow() }
+ * ```
+ *
+ * Drawing order, bottom to top, all clipped to [shape]: [onDrawBehind], the backdrop with
+ * [effects] applied ([onDrawBackdrop] wraps it), [onDrawSurface], the host's own drawing
+ * (background, content, children, foreground), [onDrawFront].
+ *
+ * What each API level draws:
+ * - 33 and up: everything.
+ * - 31 and 32: the backdrop with `blur` and color filters; `lens` and `runtimeShaderEffect` are
+ *   ignored.
+ * - 29 and 30: the backdrop without effects.
+ * - 21 to 28, and on any canvas that is not hardware accelerated: no backdrop. The hooks and the
+ *   host's drawing are still drawn and clipped.
+ *
+ * Use on the UI thread only.
+ */
+class LiquidGlassDelegate(private val host: View) {
+
+    /**
+     * What the glass shows. Can be changed at any time, including while attached. A glass with
+     * [emptyBackdrop] creates no effect layer and does not track its position.
+     *
+     * @throws IllegalStateException from [draw] if [Backdrop.canServe] returns `false` for the host.
+     */
+    var backdrop: Backdrop = EmptyBackdrop
+        set(value) {
+            if (field === value) return
+            field = value
+            hasRecordedTransform = false
+            if (value === EmptyBackdrop && isRenderNodeSupported()) nodes?.discardEffect()
+            updatePreDrawListener()
+            host.invalidate()
+        }
+
+    var shape: Shape = Rectangle
+        set(value) {
+            field = value
+            outlineDirty = true
+            effectsDirty = true
+            host.invalidate()
+        }
+
+    /** See [BackdropEffectScope]. Runs again on the next frame after [invalidateEffects]. */
+    var effects: (BackdropEffectScope.() -> Unit)? = null
+        set(value) {
+            field = value
+            invalidateEffects()
+        }
+
+    /** Draws under the backdrop. */
+    var onDrawBehind: ((canvas: Canvas) -> Unit)? = null
+        set(value) {
+            field = value
+            host.invalidate()
+        }
+
+    /**
+     * Wraps the backdrop while the effect layer records, so what it draws also goes through the
+     * effects. Call `drawBackdrop` with the canvas to draw the backdrop into; it can be called more
+     * than once and with other canvases, such as another `RenderNode`'s.
+     */
+    var onDrawBackdrop: ((canvas: Canvas, drawBackdrop: (Canvas) -> Unit) -> Unit)? = null
+        set(value) {
+            field = value
+            host.invalidate()
+        }
+
+    /** Draws over the backdrop and under the host's own drawing. */
+    var onDrawSurface: ((canvas: Canvas) -> Unit)? = null
+        set(value) {
+            field = value
+            host.invalidate()
+        }
+
+    /** Draws over everything else. */
+    var onDrawFront: ((canvas: Canvas) -> Unit)? = null
+        set(value) {
+            field = value
+            host.invalidate()
+        }
+
+    private val effectScope = object : BackdropEffectScopeImpl() {
+        override val shape: Shape get() = this@LiquidGlassDelegate.shape
+    }
+    private val drawScope = BackdropDrawScope()
+    private val drawBackdropBlock: (Canvas) -> Unit = { canvas ->
+        val scope = drawScope
+        scope.set(canvas, host, density, host.width.toFloat(), host.height.toFloat())
+        backdrop.drawBackdrop(scope)
+    }
+
+    private val nodes: GlassNodes? = if (isRenderNodeSupported()) GlassNodes() else null
+
+    private val outline = ShapeOutline()
+    private var outlineDirty = true
+    private var outlineWidth = -1
+    private var outlineHeight = -1
+    private var outlineDensity = 0f
+    private var outlineLayoutDirection = -1
+
+    private var effectsDirty = true
+    private var padding = 0f
+
+    private val recordedTransform = Matrix()
+    private val currentTransform = Matrix()
+    private var hasRecordedTransform = false
+
+    private var observer: ViewTreeObserver? = null
+    private val preDrawListener = ViewTreeObserver.OnPreDrawListener {
+        onPreDraw()
+        true
+    }
+
+    private var seenDamageGeneration = 0
+
+    /** Number of times the effect layer was recorded. For tests. */
+    internal var backdropRecordCount: Int = 0
+        private set
+
+    /** Number of times the effects block ran. For tests. */
+    internal var effectsRunCount: Int = 0
+        private set
+
+    private val density: Float get() = host.resources.displayMetrics.density
+
+    init {
+        // A ViewGroup does not draw by default, so draw() would never be called.
+        host.setWillNotDraw(false)
+    }
+
+    /**
+     * Runs [effects] again on the next frame. Call it after changing a value the block reads.
+     */
+    fun invalidateEffects() {
+        effectsDirty = true
+        host.invalidate()
+    }
+
+    fun onAttachedToWindow() {
+        host.setWillNotDraw(false)
+        updatePreDrawListener()
+    }
+
+    fun onDetachedFromWindow() {
+        removePreDrawListener()
+        if (isRenderNodeSupported()) nodes?.discard()
+        effectScope.reset()
+        effectsDirty = true
+        hasRecordedTransform = false
+    }
+
+    fun draw(canvas: Canvas, superDraw: (Canvas) -> Unit) {
+        hasRecordedTransform = computeTransform(recordedTransform)
+
+        val nodes = nodes
+        if (nodes == null || !isRenderNodeSupported() || !canvas.isHardwareAccelerated) {
+            drawWithoutLayers(canvas, superDraw)
+            return
+        }
+
+        val backdrop = backdrop
+        val hasBackdrop = backdrop !== EmptyBackdrop
+        if (hasBackdrop) {
+            check(backdrop.canServe(host)) { cycleMessage(backdrop) }
+        }
+
+        val width = host.width
+        val height = host.height
+        val density = density
+        if (hasBackdrop) {
+            if (effectScope.update(density, width.toFloat(), height.toFloat(), host.layoutDirection) || effectsDirty) {
+                updateEffects()
+            }
+        }
+        updateOutline(width, height, density)
+        nodes.applyOutline(outline, width, height)
+
+        val scrollX = host.scrollX.toFloat()
+        val scrollY = host.scrollY.toFloat()
+        val clip = nodes.clip
+        clip.setPosition(0, 0, width, height)
+        val clipCanvas = clip.beginRecording(width, height)
+        try {
+            if (nodes.clipWithCanvas) clipCanvas.clipPath(outline.path)
+            onDrawBehind?.invoke(clipCanvas)
+            if (hasBackdrop) drawBackdropLayer(nodes, clipCanvas, width, height)
+            onDrawSurface?.invoke(clipCanvas)
+            drawHost(clipCanvas, scrollX, scrollY, superDraw)
+            onDrawFront?.invoke(clipCanvas)
+        } finally {
+            clip.endRecording()
+        }
+
+        // The view system translated the canvas by the host's scroll; the nodes are recorded in
+        // unscrolled view coordinates.
+        // Step 20 draws the shadow here, under the clip layer.
+        GlassNodes.drawNode(canvas, clip, scrollX, scrollY)
+        // Step 20 draws the highlight and the inner shadow here, over the clip layer.
+    }
+
+    // DrawBackdropModifier.drawBackdropLayer: record size + 2 * padding, translate by padding,
+    // place at -padding. Size and position use padding.toInt() as the original does.
+    private fun drawBackdropLayer(nodes: GlassNodes, canvas: Canvas, width: Int, height: Int) {
+        if (!isRenderNodeSupported()) return
+        val effect = nodes.effect
+        val padding = padding
+        val intPadding = padding.toInt()
+        effect.setPosition(
+            -intPadding,
+            -intPadding,
+            -intPadding + width + intPadding * 2,
+            -intPadding + height + intPadding * 2
+        )
+        val effectCanvas = effect.beginRecording()
+        try {
+            if (padding != 0f) {
+                effectCanvas.translate(padding, padding)
+            }
+            val onDrawBackdrop = onDrawBackdrop
+            if (onDrawBackdrop != null) {
+                onDrawBackdrop(effectCanvas, drawBackdropBlock)
+            } else {
+                drawBackdropBlock(effectCanvas)
+            }
+        } finally {
+            effect.endRecording()
+            drawScope.clear()
+        }
+        canvas.drawRenderNode(effect)
+        backdropRecordCount++
+    }
+
+    private fun drawHost(canvas: Canvas, scrollX: Float, scrollY: Float, superDraw: (Canvas) -> Unit) {
+        if (scrollX != 0f || scrollY != 0f) {
+            val count = canvas.save()
+            canvas.translate(-scrollX, -scrollY)
+            superDraw(canvas)
+            canvas.restoreToCount(count)
+        } else {
+            superDraw(canvas)
+        }
+    }
+
+    /** Below API 29 and on software canvases: hooks and the host's drawing, clipped. No backdrop. */
+    private fun drawWithoutLayers(canvas: Canvas, superDraw: (Canvas) -> Unit) {
+        val width = host.width
+        val height = host.height
+        updateOutline(width, height, density)
+
+        val scrollX = host.scrollX.toFloat()
+        val scrollY = host.scrollY.toFloat()
+        val count = canvas.save()
+        canvas.translate(scrollX, scrollY)
+        if (outline.kind == ShapeOutline.KIND_RECTANGLE) {
+            canvas.clipRect(0, 0, width, height)
+        } else {
+            canvas.clipPath(outline.path)
+        }
+        onDrawBehind?.invoke(canvas)
+        onDrawSurface?.invoke(canvas)
+        drawHost(canvas, scrollX, scrollY, superDraw)
+        onDrawFront?.invoke(canvas)
+        canvas.restoreToCount(count)
+    }
+
+    private fun updateOutline(width: Int, height: Int, density: Float) {
+        val layoutDirection = host.layoutDirection
+        if (outlineDirty ||
+            width != outlineWidth ||
+            height != outlineHeight ||
+            density != outlineDensity ||
+            layoutDirection != outlineLayoutDirection
+        ) {
+            resolveShapeOutline(shape, width.toFloat(), height.toFloat(), density, layoutDirection, outline)
+            outlineDirty = false
+            outlineWidth = width
+            outlineHeight = height
+            outlineDensity = density
+            outlineLayoutDirection = layoutDirection
+        }
+    }
+
+    // DrawBackdropModifier.updateEffects.
+    private fun updateEffects() {
+        if (!isRenderEffectSupported()) {
+            effectsDirty = false
+            return
+        }
+
+        effectScope.apply(effects)
+        effectsDirty = false
+        effectsRunCount++
+        nodes?.let { GlassEffectApi31.setRenderEffect(it.effect, effectScope.renderEffect) }
+        padding = effectScope.padding
+    }
+
+    /**
+     * Fills [out] with what decides where the backdrop lands in the glass: for a [LayerBackdrop],
+     * the source-to-glass matrix (F17); for any other coordinate-dependent backdrop, the glass's
+     * global matrix. Returns `false` if there is nothing to track.
+     */
+    private fun computeTransform(out: Matrix): Boolean {
+        val backdrop = backdrop
+        if (!backdrop.isCoordinatesDependent || !isRenderNodeSupported()) return false
+        if (backdrop is LayerBackdrop) return backdrop.computeTransform(host, out)
+        GlassNodes.transformToGlobal(host, out)
+        return true
+    }
+
+    private fun onPreDraw() {
+        val backdrop = backdrop
+
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.S && backdrop is LayerBackdrop) {
+            // API 31 workaround (F21): the effect layer can keep showing stale content because
+            // the filter cache ignores changes inside the layer. Fixed by HWUI commit f49068f09485
+            // ("Fix aggressive caching of RenderNode snapshot"), shipped from android12-qpr1 and
+            // API 32. Like Dimezis/BlurView 3.2.0, rebuild the RenderEffect object after the source
+            // changes so the cache is dropped. Not verified on a device: only API 33 was available.
+            val generation = backdrop.damageGeneration
+            if (generation != seenDamageGeneration) {
+                seenDamageGeneration = generation
+                if (effectScope.width > 0f) updateEffects()
+            }
+        }
+
+        if (backdrop.isCoordinatesDependent) {
+            val hasTransform = computeTransform(currentTransform)
+            if (hasTransform != hasRecordedTransform ||
+                (hasTransform && currentTransform != recordedTransform)
+            ) {
+                host.invalidate()
+            }
+        }
+    }
+
+    private fun updatePreDrawListener() {
+        val backdrop = backdrop
+        val needed = host.isAttachedToWindow && (
+                backdrop.isCoordinatesDependent ||
+                        (Build.VERSION.SDK_INT == Build.VERSION_CODES.S && backdrop is LayerBackdrop)
+                )
+        if (needed) {
+            if (observer == null) {
+                val observer = host.viewTreeObserver
+                observer.addOnPreDrawListener(preDrawListener)
+                this.observer = observer
+            }
+        } else {
+            removePreDrawListener()
+        }
+    }
+
+    private fun removePreDrawListener() {
+        val observer = observer ?: return
+        if (observer.isAlive) {
+            observer.removeOnPreDrawListener(preDrawListener)
+        } else {
+            host.viewTreeObserver.removeOnPreDrawListener(preDrawListener)
+        }
+        this.observer = null
+    }
+
+    private fun cycleMessage(backdrop: Backdrop): String =
+        if (backdrop is LayerBackdrop) {
+            backdrop.cycleMessage(host)
+        } else {
+            "$backdrop cannot be drawn by glass $host (Backdrop.canServe returned false). " +
+                    "Use emptyBackdrop() for this glass instead."
+        }
+}
