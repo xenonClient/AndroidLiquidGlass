@@ -58,6 +58,34 @@ class BackdropDemoScaffold(
         }
     }
 
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        // Alignment.Center rounds half the free space (round((space - size) / 2f)); FrameLayout
+        // truncates it, which puts a centered child one pixel higher or further left whenever the
+        // free space is odd. Move centered children to where the original puts them.
+        val spaceWidth = right - left - paddingLeft - paddingRight
+        val spaceHeight = bottom - top - paddingTop - paddingBottom
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == GONE) continue
+            val params = child.layoutParams as LayoutParams
+            if (params.gravity == LayoutParams.UNSPECIFIED_GRAVITY) continue
+            var childLeft = child.left
+            var childTop = child.top
+            if (params.gravity and Gravity.HORIZONTAL_GRAVITY_MASK == Gravity.CENTER_HORIZONTAL) {
+                val outer = child.measuredWidth + params.leftMargin + params.rightMargin
+                childLeft = paddingLeft + Math.round((spaceWidth - outer) / 2f) + params.leftMargin
+            }
+            if (params.gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.CENTER_VERTICAL) {
+                val outer = child.measuredHeight + params.topMargin + params.bottomMargin
+                childTop = paddingTop + Math.round((spaceHeight - outer) / 2f) + params.topMargin
+            }
+            if (childLeft != child.left || childTop != child.top) {
+                child.layout(childLeft, childTop, childLeft + child.measuredWidth, childTop + child.measuredHeight)
+            }
+        }
+    }
+
     companion object {
         private var wallpaper: Bitmap? = null
 
