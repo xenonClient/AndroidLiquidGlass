@@ -30,8 +30,11 @@ Home|Home|0|0|none
 Buttons|Buttons|600|0|none
 ButtonsPressed|Buttons|600|0|press:540:BUTTON_Y
 Toggle|Toggle|746|0|none
+TogglePressed|Toggle|746|0|press:510:1000
 Slider|Slider|892|0|none
+SliderPressed|Slider|892|0|press:533:1010
 BottomTabs|BottomTabs|1038|0|none
+BottomTabsPressed|BottomTabs|1038|0|press:250:1040
 "
 
 settle() { sleep "${1:-2}"; }
