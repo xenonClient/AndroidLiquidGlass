@@ -267,6 +267,8 @@
             `IllegalArgumentException: nativePtr is null` 이 난다 (BlurView 이슈 #247).
           - 노드가 `maxTextureSize` 를 넘으면 레이어가 만들어지지 않고 효과가 조용히 빠진다.
           - 소스 노드를 참조하는 부모가 하나도 없게 되면 HWUI 가 display list 를 버린다.
+          - 필터가 만드는 범위는 그릴 때의 클립 범위다. 유리가 부모의 클립에 일부 잘려 있으면 잘린 경계 근처의
+            굴절이 달라질 수 있다. 원본도 같은 경로를 타므로 동등성에는 영향이 없다. 코드로만 확인했다.
 
         ## 실기기 실증 (2201116SG, Android 13 / API 33, 2026-11-30)
 
@@ -322,6 +324,9 @@
           margelo/react-native-blur 이슈 #489 "Software rendering doesn't support drawRenderNode".
         - **F38. 같은 창 안에서만 샘플링된다.** Dialog 와 Popup 은 창이 달라서 뒤 화면을 볼 수 없다
           (업스트림 이슈 #23, #91). SurfaceView 와 TextureView 는 캡처되지 않는다 (업스트림 이슈 #98).
+          소스 안에 WebView 가 있으면 Chromium 의 그리기 함수가 창과 유리 레이어에서 두 번 돌아 정지 화면에서도
+          계속 다시 그린다는 보고가 있다 (QWEA0/Liquid-Glass-Android 이슈 #18, 업스트림 이슈 #16).
+          소스 바깥 배경으로 투영되는 리플(borderless ripple)은 유리 쪽 사본에 빠질 것으로 보인다 (코드 추론).
         - **F39. 배경이 투명하면 효과가 틀어진다** (업스트림 이슈 #38). 원본 문서는
           `rememberLayerBackdrop { drawRect(bg); drawContent() }` 처럼 배경색을 같이 그리라고 한다.
         - **F40. 숨김 API `View.setBackdropRenderEffect`** 는 Android 14 QPR2 에 들어왔고
@@ -345,6 +350,25 @@
           위임 객체가 host 의 `draw`/`dispatchDraw` 를 람다로 받아 감싸면 그 그림이 기록에 들어간다.
         - **F44. 한 화면에 유리가 여럿 놓인다.** 그쪽 번들에 유리 버튼이 47곳 있다. F30 의 비용이 걸린다.
           효과 레이어를 나눠 쓰는 경로를 검토해 달라는 희망 사항이 있었다 (P10).
+
+        ## 플랫폼 — 추가 (로컬 SDK 소스로 확인, 실행해 보지 않음)
+
+        - **F45. host 자신의 스크롤은 host 의 `draw` 바깥에서 걸린다.** `View.updateDisplayListIfDirty` 가
+          `canvas.translate(-mScrollX, -mScrollY)` 를 한 뒤에 `draw(canvas)` 나 `dispatchDraw(canvas)` 를 부른다
+          (`View.java:23704`). 소스 위임 객체가 새 `RecordingCanvas` 에 `super.draw` 를 기록하면 그 캔버스에는
+          이 이동이 없다. 기록된 그림은 스크롤 전 좌표가 되고, 유리가 쓰는 행렬(F17)은 host 의 스크롤을 모른다.
+          host 의 `scrollX`, `scrollY` 가 0 이 아니면 유리에 비치는 위치가 그만큼 어긋나고, 노드의 bounds 밖 내용은 잘린다.
+          실증에서는 host 의 스크롤이 0 이었다.
+        - **F46. 직접 만든 `RenderNode` 에는 RenderThread 애니메이터를 걸 수 없다.**
+          공개 생성자 `RenderNode(name)` 는 애니메이션 호스트 없이 만든다 (`RenderNode.java:222~224`).
+          `RenderNode.addAnimator` 는 호스트가 없으면
+          `IllegalStateException("Cannot start this animator on a detached view!")` 를 던진다 (`:1652~1663`).
+          Android 12 이상의 리플(`RippleAnimationSession`)은 하드웨어 캔버스에서 `RenderNodeAnimator` 의 대상을
+          그 캔버스로 잡는다 (`RippleAnimationSession.java:107, 153~183`).
+          `View.onDrawForeground` 는 foreground 드로어블을 받은 캔버스에 직접 그린다.
+          그래서 **host 의 `super.draw` 를 직접 만든 노드에 기록하는 구조에서, host 에 리플을 foreground 로 걸면
+          누르는 순간 예외가 날 수 있다.** 배경은 `View.drawBackground` 가 호스트가 있는 전용 노드를 거치므로
+          해당하지 않는다. 자식 뷰도 각자의 노드에 그리므로 해당하지 않는다.
     </findings>
 
     <reference name="먼저 읽을 것" role="원본과 증거">

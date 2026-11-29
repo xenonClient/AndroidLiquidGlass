@@ -18,7 +18,7 @@
 
         - `LiquidGlassDelegate` 가 그림자·하이라이트·안쪽 그림자를 끼워 넣을 자리를 남겨 두었는지.
         - 도형 클립과 묶음 합성을 어떻게 만들었는지 (10번 §4 가 다르게 만들었을 수 있다).
-        - 동등성 P00~P17 과 계측 L01~L18 이 통과 상태인지. 통과하지 못한 것이 있으면 시작하지 않는다.
+        - 동등성 P00~P17 과 계측 L01~L19, L30, L31 이 통과 상태인지. 통과하지 못한 것이 있으면 시작하지 않는다.
     </prerequisite>
 
     <objective>
@@ -219,7 +219,7 @@
             # 2. Compose 가 섞이지 않았는지. 출력이 없어야 한다.
             grep -rn -E 'androidx\.compose|org\.jetbrains\.compose|com\.kyant' liquidglass/src/main
 
-            # 3. 계측 테스트 L01~L18, L20~L26 (폰)
+            # 3. 계측 테스트 L01~L19, L20~L26, L30, L31 (폰)
             sh ./gradlew :liquidglass:connectedDebugAndroidTest
 
             # 4. 동등성 P00~P17, P20~P33, S01 (폰)
