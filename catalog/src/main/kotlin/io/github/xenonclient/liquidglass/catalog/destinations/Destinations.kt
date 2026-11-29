@@ -4,7 +4,7 @@ import android.view.View
 import io.github.xenonclient.liquidglass.catalog.CatalogDestination
 import io.github.xenonclient.liquidglass.catalog.MainActivity
 
-/** `MainContent`'s `when (destination)`. Destinations not ported yet return null. */
+/** `MainContent`'s `when (destination)`. */
 fun createDestination(activity: MainActivity, destination: CatalogDestination): View =
     destinationFactory(destination)?.invoke(activity) ?: createHome(activity)
 
@@ -14,5 +14,13 @@ fun destinationFactory(destination: CatalogDestination): ((MainActivity) -> View
     CatalogDestination.Toggle -> ::createToggle
     CatalogDestination.Slider -> ::createSlider
     CatalogDestination.BottomTabs -> ::createBottomTabs
-    else -> null
+    CatalogDestination.Dialog -> ::createDialog
+    CatalogDestination.LockScreen -> ::createLockScreen
+    CatalogDestination.ControlCenter -> ::createControlCenter
+    CatalogDestination.Magnifier -> ::createMagnifier
+    CatalogDestination.GlassPlayground -> ::createGlassPlayground
+    CatalogDestination.AdaptiveLuminanceGlass -> ::createAdaptiveLuminanceGlass
+    CatalogDestination.ProgressiveBlur -> ::createProgressiveBlur
+    CatalogDestination.ScrollContainer -> ::createScrollContainer
+    CatalogDestination.LazyScrollContainer -> ::createLazyScrollContainer
 }
