@@ -46,7 +46,7 @@ ControlCenter|ControlCenter|1616|0|none
 Magnifier|Magnifier|1762|0|none
 MagnifierDragged|Magnifier|1762|0|swipe:540:1200:700:1000:800
 GlassPlayground|GlassPlayground|1676|1|none
-GlassPlaygroundSlider|GlassPlayground|1676|1|swipe:530:1580:1040:1580:800
+GlassPlaygroundSlider|GlassPlayground|1676|1|swipe:533:1267:1040:1267:800
 AdaptiveLuminanceGlass|AdaptiveLuminanceGlass|1822|1|none
 ProgressiveBlur|ProgressiveBlur|1968|1|none
 ScrollContainer|ScrollContainer|2114|1|none
