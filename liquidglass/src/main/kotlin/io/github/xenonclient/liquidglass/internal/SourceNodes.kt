@@ -97,6 +97,17 @@ internal class SourceNodes {
         }
     }
 
+    /** Draws [backdrop] into [canvas] through [matrix], recording it first if HWUI dropped it. */
+    fun drawBackdrop(
+        host: View,
+        onDraw: ((canvas: Canvas, drawContent: () -> Unit) -> Unit)?,
+        canvas: Canvas,
+        matrix: Matrix
+    ) {
+        ensureBackdropRecorded(host.width, host.height, onDraw)
+        LayerBackdropApi29.draw(backdrop, canvas, matrix)
+    }
+
     fun discard() {
         backdrop.discardDisplayList()
         content.discardDisplayList()

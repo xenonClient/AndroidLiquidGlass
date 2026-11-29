@@ -1,12 +1,10 @@
 package io.github.xenonclient.liquidglass
 
 import android.graphics.Canvas
-import android.graphics.RenderNode
-import android.os.Build
+import android.graphics.Matrix
 import android.view.View
 import android.view.ViewGroup
 import io.github.xenonclient.liquidglass.internal.SourceNodes
-import androidx.annotation.RequiresApi
 import io.github.xenonclient.liquidglass.internal.isRenderNodeSupported
 import io.github.xenonclient.liquidglass.internal.isSelfOrDescendant
 
@@ -50,11 +48,9 @@ class BackdropSourceDelegate(private val host: ViewGroup) {
 
         override val damageGeneration: Int get() = this@BackdropSourceDelegate.damageGeneration
 
-        @RequiresApi(Build.VERSION_CODES.Q)
-        override fun obtainNode(): RenderNode? {
-            val nodes = nodes ?: return null
-            nodes.ensureBackdropRecorded(host.width, host.height, onDraw)
-            return nodes.backdrop
+        override fun draw(canvas: Canvas, matrix: Matrix) {
+            if (!isRenderNodeSupported()) return
+            nodes?.drawBackdrop(host, onDraw, canvas, matrix)
         }
 
         override fun isCycle(glass: View): Boolean = isSelfOrDescendant(glass, host)

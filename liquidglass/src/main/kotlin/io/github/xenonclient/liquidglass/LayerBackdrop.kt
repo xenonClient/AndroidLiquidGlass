@@ -1,10 +1,8 @@
 package io.github.xenonclient.liquidglass
 
+import android.graphics.Canvas
 import android.graphics.Matrix
-import android.graphics.RenderNode
-import android.os.Build
 import android.view.View
-import androidx.annotation.RequiresApi
 import io.github.xenonclient.liquidglass.internal.LayerBackdropApi29
 import io.github.xenonclient.liquidglass.internal.isRenderNodeSupported
 
@@ -20,9 +18,11 @@ internal interface LayerSource {
     /** Incremented whenever the content may have changed. Used by the API 31 workaround. */
     val damageGeneration: Int
 
-    /** The node to draw, recorded if HWUI dropped it, or `null` if there is nothing to draw yet. */
-    @RequiresApi(Build.VERSION_CODES.Q)
-    fun obtainNode(): RenderNode?
+    /**
+     * Draws the recorded content into [canvas] through [matrix], recording it first if HWUI
+     * dropped it. Only called from API 29 with a hardware-accelerated canvas.
+     */
+    fun draw(canvas: Canvas, matrix: Matrix)
 
     /** Returns `true` if [glass] drawing this source would make the source contain itself. */
     fun isCycle(glass: View): Boolean
@@ -57,10 +57,9 @@ class LayerBackdrop internal constructor(
         check(canServe(glass)) { source.cycleMessage(glass) }
         val owner = owner
         if (!owner.isAttachedToWindow) return
-        val node = source.obtainNode() ?: return
 
         LayerBackdropApi29.sourceToGlass(owner, glass, matrix)
-        LayerBackdropApi29.draw(node, canvas, matrix)
+        source.draw(canvas, matrix)
     }
 
     /**

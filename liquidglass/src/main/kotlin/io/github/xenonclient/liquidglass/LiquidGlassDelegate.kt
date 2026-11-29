@@ -2,11 +2,9 @@ package io.github.xenonclient.liquidglass
 
 import android.graphics.Canvas
 import android.graphics.Matrix
-import android.graphics.RenderNode
 import android.os.Build
 import android.view.View
 import android.view.ViewTreeObserver
-import androidx.annotation.RequiresApi
 import io.github.xenonclient.liquidglass.highlight.Highlight
 import io.github.xenonclient.liquidglass.internal.Decorations
 import io.github.xenonclient.liquidglass.internal.GlassEffectApi31
@@ -153,9 +151,14 @@ class LiquidGlassDelegate(private val host: View) {
             host.invalidate()
         }
 
-    private val effectScope = object : BackdropEffectScopeImpl() {
-        override val shape: Shape get() = this@LiquidGlassDelegate.shape
-    }
+    // Created on first use from API 31 only: below that the effects never run, and this class
+    // (whose renderEffect field has an API 31 type) is never loaded.
+    private var effectScope: BackdropEffectScopeImpl? = null
+
+    private fun obtainEffectScope(): BackdropEffectScopeImpl =
+        effectScope ?: object : BackdropEffectScopeImpl() {
+            override val shape: Shape get() = this@LiquidGlassDelegate.shape
+        }.also { effectScope = it }
     private val drawScope = BackdropDrawScope()
     private val drawBackdropBlock: (Canvas) -> Unit = { canvas ->
         val scope = drawScope
@@ -198,16 +201,16 @@ class LiquidGlassDelegate(private val host: View) {
 
         override val damageGeneration: Int get() = exportRecordCount + layersDamageGeneration()
 
-        @RequiresApi(Build.VERSION_CODES.Q)
-        override fun obtainNode(): RenderNode? {
-            val nodes = nodes ?: return null
+        override fun draw(canvas: Canvas, matrix: Matrix) {
+            if (!isRenderNodeSupported()) return
+            val nodes = nodes ?: return
             if (!exportRequested) {
                 exportRequested = true
                 host.invalidate()
             }
             // Only readers reference the export, so HWUI drops it when none is drawn (F22).
-            if (!nodes.export.hasDisplayList() && recordedWidth >= 0) recordExport(nodes)
-            return nodes.export
+            if (!nodes.hasExport() && recordedWidth >= 0) recordExport(nodes)
+            nodes.drawExport(canvas, matrix)
         }
 
         override fun isCycle(glass: View): Boolean {
@@ -288,7 +291,7 @@ class LiquidGlassDelegate(private val host: View) {
             decorations?.discard()
             decorations?.reset()
         }
-        effectScope.reset()
+        effectScope?.reset()
         effectsDirty = true
         hasRecordedTransform = false
         recordedWidth = -1
@@ -313,9 +316,10 @@ class LiquidGlassDelegate(private val host: View) {
         val width = host.width
         val height = host.height
         val density = density
-        if (hasBackdrop) {
-            if (effectScope.update(density, width.toFloat(), height.toFloat(), host.layoutDirection) || effectsDirty) {
-                updateEffects()
+        if (hasBackdrop && isRenderEffectSupported()) {
+            val scope = obtainEffectScope()
+            if (scope.update(density, width.toFloat(), height.toFloat(), host.layoutDirection) || effectsDirty) {
+                updateEffects(nodes, scope)
             }
         }
         updateOutline(width, height, density)
@@ -323,11 +327,7 @@ class LiquidGlassDelegate(private val host: View) {
 
         val scrollX = host.scrollX.toFloat()
         val scrollY = host.scrollY.toFloat()
-        val clip = nodes.clip
-        clip.setPosition(0, 0, width, height)
-        val clipCanvas = clip.beginRecording(width, height)
-        try {
-            if (nodes.clipWithCanvas) clipCanvas.clipPath(outline.path)
+        nodes.recordClip(width, height, outline.path) { clipCanvas ->
             onDrawBehind?.invoke(clipCanvas)
             if (hasBackdrop) drawBackdropLayer(nodes, clipCanvas, width, height)
             onDrawSurface?.invoke(clipCanvas)
@@ -338,8 +338,6 @@ class LiquidGlassDelegate(private val host: View) {
                 isRecordingHost = false
             }
             onDrawFront?.invoke(clipCanvas)
-        } finally {
-            clip.endRecording()
         }
         recordedWidth = width
         recordedHeight = height
@@ -362,7 +360,7 @@ class LiquidGlassDelegate(private val host: View) {
         if (decorations != null && shadow != null) {
             decorations.drawShadow(canvas, shadow, outline, w, h, density)
         }
-        canvas.drawRenderNode(clip)
+        nodes.drawClip(canvas)
         drawPendingForeground(canvas, width, height, scrollX, scrollY)
         if (decorations != null && highlight != null) {
             decorations.drawHighlight(canvas, highlight, outline, w, h, density)
@@ -377,20 +375,13 @@ class LiquidGlassDelegate(private val host: View) {
     // onDrawFront, without the content and without the clip.
     private fun recordExport(nodes: GlassNodes) {
         if (!isRenderNodeSupported()) return
-        val width = recordedWidth
-        val height = recordedHeight
-        val export = nodes.export
-        export.setPosition(0, 0, width, height)
-        val canvas = export.beginRecording(width, height)
-        try {
+        nodes.recordExport(recordedWidth, recordedHeight) { canvas ->
             onDrawBehind?.invoke(canvas)
-            if (backdrop !== EmptyBackdrop && nodes.effect.hasDisplayList()) {
-                canvas.drawRenderNode(nodes.effect)
+            if (backdrop !== EmptyBackdrop && nodes.hasEffect()) {
+                nodes.drawEffect(canvas)
             }
             onDrawSurface?.invoke(canvas)
             onDrawFront?.invoke(canvas)
-        } finally {
-            export.endRecording()
         }
         exportRecordCount++
     }
@@ -418,35 +409,21 @@ class LiquidGlassDelegate(private val host: View) {
         canvas.restoreToCount(count)
     }
 
-    // DrawBackdropModifier.drawBackdropLayer: record size + 2 * padding, translate by padding,
-    // place at -padding. Size and position use padding.toInt() as the original does.
     private fun drawBackdropLayer(nodes: GlassNodes, canvas: Canvas, width: Int, height: Int) {
         if (!isRenderNodeSupported()) return
-        val effect = nodes.effect
-        val padding = padding
-        val intPadding = padding.toInt()
-        effect.setPosition(
-            -intPadding,
-            -intPadding,
-            -intPadding + width + intPadding * 2,
-            -intPadding + height + intPadding * 2
-        )
-        val effectCanvas = effect.beginRecording()
         try {
-            if (padding != 0f) {
-                effectCanvas.translate(padding, padding)
-            }
-            val onDrawBackdrop = onDrawBackdrop
-            if (onDrawBackdrop != null) {
-                onDrawBackdrop(effectCanvas, drawBackdropBlock)
-            } else {
-                drawBackdropBlock(effectCanvas)
+            nodes.recordEffect(width, height, padding) { effectCanvas ->
+                val onDrawBackdrop = onDrawBackdrop
+                if (onDrawBackdrop != null) {
+                    onDrawBackdrop(effectCanvas, drawBackdropBlock)
+                } else {
+                    drawBackdropBlock(effectCanvas)
+                }
             }
         } finally {
-            effect.endRecording()
             drawScope.clear()
         }
-        canvas.drawRenderNode(effect)
+        nodes.drawEffect(canvas)
         backdropRecordCount++
     }
 
@@ -500,18 +477,15 @@ class LiquidGlassDelegate(private val host: View) {
         }
     }
 
-    // DrawBackdropModifier.updateEffects.
-    private fun updateEffects() {
-        if (!isRenderEffectSupported()) {
-            effectsDirty = false
-            return
-        }
+    // DrawBackdropModifier.updateEffects. Only called from API 31.
+    private fun updateEffects(nodes: GlassNodes, scope: BackdropEffectScopeImpl) {
+        if (!isRenderEffectSupported()) return
 
-        effectScope.apply(effects)
+        scope.apply(effects)
         effectsDirty = false
         effectsRunCount++
-        nodes?.let { GlassEffectApi31.setRenderEffect(it.effect, effectScope.renderEffect) }
-        padding = effectScope.padding
+        GlassEffectApi31.apply(nodes, scope)
+        padding = scope.padding
     }
 
     /**
@@ -576,7 +550,9 @@ class LiquidGlassDelegate(private val host: View) {
             val generation = layersDamageGeneration()
             if (generation != seenDamageGeneration) {
                 seenDamageGeneration = generation
-                if (effectScope.width > 0f) updateEffects()
+                val scope = effectScope
+                val nodes = nodes
+                if (scope != null && nodes != null && scope.width > 0f) updateEffects(nodes, scope)
             }
         }
 

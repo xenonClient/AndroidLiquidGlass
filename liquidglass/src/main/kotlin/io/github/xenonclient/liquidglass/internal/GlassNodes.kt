@@ -8,6 +8,7 @@ import android.graphics.RenderNode
 import android.os.Build
 import android.view.View
 import androidx.annotation.RequiresApi
+import io.github.xenonclient.liquidglass.BackdropEffectScopeImpl
 import io.github.xenonclient.liquidglass.shapes.ShapeOutline
 
 /**
@@ -20,7 +21,7 @@ import io.github.xenonclient.liquidglass.shapes.ShapeOutline
 @RequiresApi(Build.VERSION_CODES.Q)
 internal class GlassNodes {
 
-    val clip: RenderNode = RenderNode("LiquidGlassClip").apply {
+    private val clip: RenderNode = RenderNode("LiquidGlassClip").apply {
         // CompositingStrategy.Offscreen in GraphicsLayerV29.
         setUseCompositingLayer(true, null)
         setHasOverlappingRendering(true)
@@ -34,7 +35,7 @@ internal class GlassNodes {
     }
 
     /** The exported backdrop; created when a glass first reads it. */
-    val export: RenderNode by lazy(LazyThreadSafetyMode.NONE) {
+    private val export: RenderNode by lazy(LazyThreadSafetyMode.NONE) {
         RenderNode("LiquidGlassExport").apply { clipToBounds = false }
     }
 
@@ -70,6 +71,72 @@ internal class GlassNodes {
         clip.clipToOutline = !clipWithCanvas
     }
 
+    // The methods below keep every RenderNode and RecordingCanvas call inside this class, so that
+    // LiquidGlassDelegate, which every API level loads, never references them.
+
+    fun recordClip(width: Int, height: Int, clipPath: android.graphics.Path, block: (Canvas) -> Unit) {
+        clip.setPosition(0, 0, width, height)
+        val canvas = clip.beginRecording(width, height)
+        try {
+            if (clipWithCanvas) canvas.clipPath(clipPath)
+            block(canvas)
+        } finally {
+            clip.endRecording()
+        }
+    }
+
+    fun drawClip(canvas: Canvas) {
+        canvas.drawRenderNode(clip)
+    }
+
+    /**
+     * DrawBackdropModifier.drawBackdropLayer: record `size + 2 * padding`, translate by padding,
+     * place at `-padding`. Size and position use `padding.toInt()` as the original does.
+     */
+    fun recordEffect(width: Int, height: Int, padding: Float, block: (Canvas) -> Unit) {
+        val intPadding = padding.toInt()
+        effect.setPosition(
+            -intPadding,
+            -intPadding,
+            -intPadding + width + intPadding * 2,
+            -intPadding + height + intPadding * 2
+        )
+        val canvas = effect.beginRecording()
+        try {
+            if (padding != 0f) {
+                canvas.translate(padding, padding)
+            }
+            block(canvas)
+        } finally {
+            effect.endRecording()
+        }
+    }
+
+    fun drawEffect(canvas: Canvas) {
+        canvas.drawRenderNode(effect)
+    }
+
+    fun hasEffect(): Boolean = effect.hasDisplayList()
+
+    fun recordExport(width: Int, height: Int, block: (Canvas) -> Unit) {
+        export.setPosition(0, 0, width, height)
+        val canvas = export.beginRecording(width, height)
+        try {
+            block(canvas)
+        } finally {
+            export.endRecording()
+        }
+    }
+
+    fun hasExport(): Boolean = export.hasDisplayList()
+
+    fun drawExport(canvas: Canvas, matrix: Matrix) {
+        val count = canvas.save()
+        canvas.concat(matrix)
+        canvas.drawRenderNode(export)
+        canvas.restoreToCount(count)
+    }
+
     fun discard() {
         clip.discardDisplayList()
         effect.discardDisplayList()
@@ -92,7 +159,9 @@ internal class GlassNodes {
 @RequiresApi(Build.VERSION_CODES.S)
 internal object GlassEffectApi31 {
 
-    fun setRenderEffect(node: RenderNode, renderEffect: RenderEffect?) {
-        node.setRenderEffect(renderEffect)
+    /** Applies the effect chain [scope] built to the effect layer. */
+    fun apply(nodes: GlassNodes, scope: BackdropEffectScopeImpl) {
+        val renderEffect: RenderEffect? = scope.renderEffect
+        nodes.effect.setRenderEffect(renderEffect)
     }
 }
