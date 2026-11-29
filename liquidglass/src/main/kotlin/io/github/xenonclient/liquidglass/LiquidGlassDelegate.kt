@@ -175,6 +175,7 @@ class LiquidGlassDelegate(private val host: View) {
     private var outlineHeight = -1
     private var outlineDensity = 0f
     private var outlineLayoutDirection = -1
+    private var outlineGeneration = 0
 
     private var effectsDirty = true
     private var padding = 0f
@@ -259,6 +260,10 @@ class LiquidGlassDelegate(private val host: View) {
     /** Number of times the effect layer was recorded. For tests. */
     internal var backdropRecordCount: Int = 0
         private set
+
+    /** Number of times a decoration node was recorded. For tests. */
+    internal val decorationRecordCount: Int
+        get() = if (isRenderNodeSupported()) decorations?.recordCount ?: 0 else 0
 
     /** Number of times the effects block ran. For tests. */
     internal var effectsRunCount: Int = 0
@@ -358,15 +363,15 @@ class LiquidGlassDelegate(private val host: View) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (decorations != null && shadow != null) {
-            decorations.drawShadow(canvas, shadow, outline, w, h, density)
+            decorations.drawShadow(canvas, shadow, outline, w, h, density, outlineGeneration)
         }
         nodes.drawClip(canvas)
         drawPendingForeground(canvas, width, height, scrollX, scrollY)
         if (decorations != null && highlight != null) {
-            decorations.drawHighlight(canvas, highlight, outline, w, h, density)
+            decorations.drawHighlight(canvas, highlight, outline, w, h, density, outlineGeneration)
         }
         if (decorations != null && innerShadow != null && isRenderEffectSupported()) {
-            decorations.drawInnerShadow(canvas, innerShadow, outline, w, h, density)
+            decorations.drawInnerShadow(canvas, innerShadow, outline, w, h, density, outlineGeneration)
         }
         canvas.restoreToCount(count)
     }
@@ -469,6 +474,7 @@ class LiquidGlassDelegate(private val host: View) {
             layoutDirection != outlineLayoutDirection
         ) {
             resolveShapeOutline(shape, width.toFloat(), height.toFloat(), density, layoutDirection, outline)
+            outlineGeneration++
             outlineDirty = false
             outlineWidth = width
             outlineHeight = height

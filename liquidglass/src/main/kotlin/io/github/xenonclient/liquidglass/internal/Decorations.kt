@@ -126,8 +126,71 @@ internal class Decorations {
     private val shaders = HashMap<String, Any>()
     private var innerShadowRadius = Float.NaN
 
+    // What each node was last recorded from. The original's decoration nodes only redraw when
+    // their own inputs change (shouldAutoInvalidate = false); re-recording them whenever the glass
+    // moves would make HWUI re-render their layers (blurred shadows) every frame.
+    private val shadowKey = RecordKey()
+    private val highlightKey = RecordKey()
+    private val innerShadowKey = RecordKey()
+
+    /** Number of times a decoration node was recorded. For tests. */
+    var recordCount: Int = 0
+        private set
+
+    private class RecordKey {
+        private var decoration: Any? = null
+        private var width = Float.NaN
+        private var height = Float.NaN
+        private var density = Float.NaN
+        private var outlineGeneration = -1
+
+        /** Returns true if the node must be recorded again, and remembers the new inputs. */
+        fun update(node: RenderNode, decoration: Any, width: Float, height: Float, density: Float, outlineGeneration: Int): Boolean {
+            if (node.hasDisplayList() &&
+                decoration == this.decoration &&
+                width == this.width &&
+                height == this.height &&
+                density == this.density &&
+                outlineGeneration == this.outlineGeneration
+            ) {
+                return false
+            }
+            this.decoration = decoration
+            this.width = width
+            this.height = height
+            this.density = density
+            this.outlineGeneration = outlineGeneration
+            return true
+        }
+
+        fun clear() {
+            decoration = null
+        }
+    }
+
     // ShadowModifier.kt:73~111, 129~137.
-    fun drawShadow(canvas: Canvas, shadow: Shadow, outline: ShapeOutline, width: Float, height: Float, density: Float) {
+    fun drawShadow(
+        canvas: Canvas,
+        shadow: Shadow,
+        outline: ShapeOutline,
+        width: Float,
+        height: Float,
+        density: Float,
+        outlineGeneration: Int
+    ) {
+        val radius = shadow.radius.toPx(density)
+        shadowLayer.configure(shadow.alpha, shadow.blendMode)
+        val node = shadowLayer.node
+        if (shadowKey.update(node, shadow, width, height, density, outlineGeneration)) {
+            recordShadow(node, shadow, outline, width, height, density)
+        }
+
+        canvas.translate(-radius * 2f, -radius * 2f)
+        canvas.drawRenderNode(node)
+        canvas.translate(radius * 2f, radius * 2f)
+    }
+
+    private fun recordShadow(node: RenderNode, shadow: Shadow, outline: ShapeOutline, width: Float, height: Float, density: Float) {
         val radius = shadow.radius.toPx(density)
         val offsetX = shadow.offset.x.toPx(density)
         val offsetY = shadow.offset.y.toPx(density)
@@ -137,8 +200,7 @@ internal class Decorations {
         shadowPaint.color = shadow.color
         shadowPaint.maskFilter = if (radius > 0f) BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL) else null
 
-        shadowLayer.configure(shadow.alpha, shadow.blendMode)
-        val node = shadowLayer.node
+        recordCount++
         node.setPosition(0, 0, shadowWidth, shadowHeight)
         val recording = node.beginRecording(shadowWidth, shadowHeight)
         try {
@@ -151,23 +213,40 @@ internal class Decorations {
         } finally {
             node.endRecording()
         }
-
-        canvas.translate(-radius * 2f, -radius * 2f)
-        canvas.drawRenderNode(node)
-        canvas.translate(radius * 2f, radius * 2f)
     }
 
     // HighlightModifier.kt:87~133, 151~165.
-    fun drawHighlight(canvas: Canvas, highlight: Highlight, outline: ShapeOutline, width: Float, height: Float, density: Float) {
+    fun drawHighlight(
+        canvas: Canvas,
+        highlight: Highlight,
+        outline: ShapeOutline,
+        width: Float,
+        height: Float,
+        density: Float,
+        outlineGeneration: Int
+    ) {
         if (highlight.width.value <= 0f) return
 
+        highlightLayer.configure(highlight.alpha, highlight.style.blendMode)
+        val node = highlightLayer.node
+        // Alpha and blend mode are node properties; the recording depends on the rest.
+        val recorded = highlight.copy(alpha = 1f)
+        if (highlightKey.update(node, recorded, width, height, density, outlineGeneration)) {
+            recordHighlight(node, highlight, outline, width, height, density)
+        }
+
+        canvas.translate(-1f, -1f)
+        canvas.drawRenderNode(node)
+        canvas.translate(1f, 1f)
+    }
+
+    private fun recordHighlight(node: RenderNode, highlight: Highlight, outline: ShapeOutline, width: Float, height: Float, density: Float) {
         val safeWidth = ceil(width).toInt() + 2
         val safeHeight = ceil(height).toInt() + 2
 
         configureHighlightPaint(highlight, width, height, density)
 
-        highlightLayer.configure(highlight.alpha, highlight.style.blendMode)
-        val node = highlightLayer.node
+        recordCount++
         node.setPosition(0, 0, safeWidth, safeHeight)
         val recording = node.beginRecording(safeWidth, safeHeight)
         try {
@@ -180,10 +259,6 @@ internal class Decorations {
         } finally {
             node.endRecording()
         }
-
-        canvas.translate(-1f, -1f)
-        canvas.drawRenderNode(node)
-        canvas.translate(1f, 1f)
     }
 
     private fun configureHighlightPaint(highlight: Highlight, width: Float, height: Float, density: Float) {
@@ -199,7 +274,15 @@ internal class Decorations {
 
     // InnerShadowModifier.kt:78~133. Needs RenderEffect (API 31).
     @RequiresApi(Build.VERSION_CODES.S)
-    fun drawInnerShadow(canvas: Canvas, shadow: InnerShadow, outline: ShapeOutline, width: Float, height: Float, density: Float) {
+    fun drawInnerShadow(
+        canvas: Canvas,
+        shadow: InnerShadow,
+        outline: ShapeOutline,
+        width: Float,
+        height: Float,
+        density: Float,
+        outlineGeneration: Int
+    ) {
         val radius = shadow.radius.toPx(density)
         val offsetX = shadow.offset.x.toPx(density)
         val offsetY = shadow.offset.y.toPx(density)
@@ -215,21 +298,24 @@ internal class Decorations {
             innerShadowRadius = radius
         }
 
-        // DrawScope.record() records at the draw scope's size.
-        val recordWidth = width.toInt()
-        val recordHeight = height.toInt()
-        node.setPosition(0, 0, recordWidth, recordHeight)
-        val recording = node.beginRecording(recordWidth, recordHeight)
-        try {
-            recording.save()
-            clipOutline(recording, outline, width, height)
-            drawOutline(recording, outline, width, height, innerShadowPaint)
-            recording.translate(offsetX, offsetY)
-            drawOutline(recording, outline, width, height, maskPaint)
-            recording.translate(-offsetX, -offsetY)
-            recording.restore()
-        } finally {
-            node.endRecording()
+        if (innerShadowKey.update(node, shadow.copy(alpha = 1f), width, height, density, outlineGeneration)) {
+            recordCount++
+            // DrawScope.record() records at the draw scope's size.
+            val recordWidth = width.toInt()
+            val recordHeight = height.toInt()
+            node.setPosition(0, 0, recordWidth, recordHeight)
+            val recording = node.beginRecording(recordWidth, recordHeight)
+            try {
+                recording.save()
+                clipOutline(recording, outline, width, height)
+                drawOutline(recording, outline, width, height, innerShadowPaint)
+                recording.translate(offsetX, offsetY)
+                drawOutline(recording, outline, width, height, maskPaint)
+                recording.translate(-offsetX, -offsetY)
+                recording.restore()
+            } finally {
+                node.endRecording()
+            }
         }
 
         val count = canvas.save()
@@ -239,6 +325,9 @@ internal class Decorations {
     }
 
     fun discard() {
+        shadowKey.clear()
+        highlightKey.clear()
+        innerShadowKey.clear()
         shadowLayer.node.discardDisplayList()
         highlightLayer.node.discardDisplayList()
         innerShadowLayer.node.discardDisplayList()

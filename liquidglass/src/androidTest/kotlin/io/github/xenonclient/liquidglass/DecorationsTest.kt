@@ -249,6 +249,44 @@ class DecorationsTest {
         assertEquals("L25", 0, differentPixels(with, without, screenRectOfRoot(activity)))
     }
 
+    // Not in the L list: a moving glass re-records its backdrop but not its decorations. The
+    // original redraws its decoration layers only when their inputs change; re-recording them on
+    // every move made the catalog's scroll containers re-render blurred shadows every frame.
+    @Test
+    fun movingGlassDoesNotRecordItsDecorationsAgain() {
+        lateinit var glass: LiquidGlassLayout
+        onUi {
+            val root = activity.root
+            root.removeAllViews()
+            root.clipChildren = false
+            val source = BackdropSourceLayout(activity)
+            source.addView(PatternView(activity, true), FrameLayout.LayoutParams(-1, -2))
+            root.addView(source, FrameLayout.LayoutParams(-1, -1))
+            glass = LiquidGlassLayout(activity)
+            glass.backdrop = source.backdrop
+            glass.shape = RoundedRectangle(32.dp)
+            glass.highlight = Highlight.Default
+            glass.shadow = Shadow.Default
+            glass.innerShadow = InnerShadow.Default
+            root.addView(glass, glassParams())
+        }
+        awaitFrames()
+        animate(0f, 300f, 1000) { glass.translationY = it }
+        SystemClock.sleep(300)
+        val decorationsBefore = onUiGet { glass.delegate.decorationRecordCount }
+        val backdropBefore = onUiGet { glass.delegate.backdropRecordCount }
+        SystemClock.sleep(700)
+        val decorationsAfter = onUiGet { glass.delegate.decorationRecordCount }
+        val backdropAfter = onUiGet { glass.delegate.backdropRecordCount }
+        assertTrue("the glass did not re-record while moving", backdropAfter > backdropBefore + 10)
+        assertEquals("decorations re-recorded while moving", decorationsBefore, decorationsAfter)
+
+        // A change of a decoration is recorded again.
+        onUi { glass.shadow = Shadow(radius = 12.dp) }
+        awaitFrames()
+        assertTrue(onUiGet { glass.delegate.decorationRecordCount } > decorationsAfter)
+    }
+
     // L26
     @Test
     fun decorationsDoNotMakeTheGlassRecordWhileTheBackdropScrolls() {
