@@ -32,6 +32,7 @@ class LayerBackdrop internal constructor(
         val nodes = source.nodes ?: return
         if (!owner.isAttachedToWindow) return
 
+        nodes.ensureBackdropRecorded(owner.width, owner.height, source.onDraw)
         LayerBackdropApi29.sourceToGlass(owner, glass, matrix)
         LayerBackdropApi29.draw(nodes, canvas, matrix)
     }

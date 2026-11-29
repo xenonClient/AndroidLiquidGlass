@@ -51,6 +51,29 @@ internal class SourceNodes {
             content.endRecording()
         }
 
+        recordBackdrop(width, height, onDraw)
+
+        if (scrollX != 0f || scrollY != 0f) {
+            val count = canvas.save()
+            canvas.translate(scrollX, scrollY)
+            canvas.drawRenderNode(content)
+            canvas.restoreToCount(count)
+        } else {
+            canvas.drawRenderNode(content)
+        }
+    }
+
+    /**
+     * Records [backdrop] from [content]. Called after every recording of [content], and when a
+     * glass finds [backdrop] without a display list: only glasses reference [backdrop], so HWUI
+     * drops its display list whenever no glass is drawn (F22). Compose's `GraphicsLayer` handles
+     * the same case in `recreateDisplayListIfNeeded`.
+     */
+    fun recordBackdrop(
+        width: Int,
+        height: Int,
+        onDraw: ((canvas: Canvas, drawContent: () -> Unit) -> Unit)?
+    ) {
         backdrop.setPosition(0, 0, width, height)
         val backdropCanvas = backdrop.beginRecording(width, height)
         try {
@@ -62,14 +85,15 @@ internal class SourceNodes {
         } finally {
             backdrop.endRecording()
         }
+    }
 
-        if (scrollX != 0f || scrollY != 0f) {
-            val count = canvas.save()
-            canvas.translate(scrollX, scrollY)
-            canvas.drawRenderNode(content)
-            canvas.restoreToCount(count)
-        } else {
-            canvas.drawRenderNode(content)
+    fun ensureBackdropRecorded(
+        width: Int,
+        height: Int,
+        onDraw: ((canvas: Canvas, drawContent: () -> Unit) -> Unit)?
+    ) {
+        if (!backdrop.hasDisplayList() && content.hasDisplayList()) {
+            recordBackdrop(width, height, onDraw)
         }
     }
 
