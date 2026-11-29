@@ -271,13 +271,15 @@ fun createLazyScrollContainer(activity: MainActivity): View = BackdropDemoScaffo
             if (getItemViewType(position) == 0) {
                 val spacer = convertView ?: View(activity)
                 val height = if (position == 0) topInset else bottomInset
-                spacer.layoutParams = android.widget.AbsListView.LayoutParams(MATCH, height)
+                if (spacer.layoutParams?.height != height) {
+                    spacer.layoutParams = android.widget.AbsListView.LayoutParams(MATCH, height)
+                }
                 return spacer
             }
-            // A recycled glass keeps its backdrop; it re-records when it moves (F25).
-            val glass = convertView as? LiquidGlassLayout ?: activity.scrollGlass(backdrop)
-            glass.layoutParams = android.widget.AbsListView.LayoutParams(MATCH, activity.dpi(160f))
-            return glass
+            // A recycled glass keeps its backdrop and its size; it re-records when it moves (F25).
+            return convertView as? LiquidGlassLayout ?: activity.scrollGlass(backdrop).apply {
+                layoutParams = android.widget.AbsListView.LayoutParams(MATCH, activity.dpi(160f))
+            }
         }
     }
     list.adapter = adapter
