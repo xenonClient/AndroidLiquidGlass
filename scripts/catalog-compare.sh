@@ -8,6 +8,9 @@
 # "mean(d)" line per state, computed by ImageMagick over the whole screen. There is no pass
 # threshold: text rendering differs between BasicText and TextView. Look at the images.
 #
+# With --perf <state>, the state is opened in both apps and the same swipes are repeated for 5 s;
+# `dumpsys gfxinfo` (reset first) gives the janky frame ratio and the p50/p90/p99 frame times.
+#
 # With --view-only, only the View catalog is captured (build/reports/catalog/view/<state>.png),
 # e.g. for README screenshots after the original catalog is gone.
 #
@@ -21,7 +24,9 @@ OUT="$ROOT/build/reports/catalog"
 ORIGINAL=com.kyant.backdrop.catalog
 VIEW=io.github.xenonclient.liquidglass.catalog
 VIEW_ONLY=0
+PERF=0
 if [ "$1" = "--view-only" ]; then VIEW_ONLY=1; shift; fi
+if [ "$1" = "--perf" ]; then PERF=1; shift; fi
 mkdir -p "$OUT/raw" "$OUT/view"
 
 # state | destination | home tap y (original) | home scroll before tapping (0/1) | action after opening
@@ -35,6 +40,18 @@ Slider|Slider|892|0|none
 SliderPressed|Slider|892|0|press:533:1010
 BottomTabs|BottomTabs|1038|0|none
 BottomTabsPressed|BottomTabs|1038|0|press:250:1040
+Dialog|Dialog|1184|0|none
+LockScreen|LockScreen|1470|0|none
+ControlCenter|ControlCenter|1616|0|none
+Magnifier|Magnifier|1762|0|none
+MagnifierDragged|Magnifier|1762|0|swipe:540:1200:700:1000:800
+GlassPlayground|GlassPlayground|1676|1|none
+GlassPlaygroundSlider|GlassPlayground|1676|1|swipe:530:1580:1040:1580:800
+AdaptiveLuminanceGlass|AdaptiveLuminanceGlass|1822|1|none
+ProgressiveBlur|ProgressiveBlur|1968|1|none
+ScrollContainer|ScrollContainer|2114|1|none
+ScrollContainerHalf|ScrollContainer|2114|1|swipe:540:1800:540:900:3000
+LazyScrollContainer|LazyScrollContainer|2260|1|none
 "
 
 settle() { sleep "${1:-2}"; }
@@ -87,10 +104,46 @@ act_and_capture() {
 # The first button of the Buttons screen (vertical center), found on the View catalog.
 BUTTON_Y=935
 
+# Repeats a swipe pattern for 5 seconds. ControlCenter drags the background up and down; the
+# scroll containers scroll up and down.
+swipe_for_5s() {
+    end=$(( $(date +%s) + 5 ))
+    while [ "$(date +%s)" -lt "$end" ]; do
+        if [ "$1" = "ControlCenter" ]; then
+            adb shell input swipe 540 1900 540 1300 250
+            adb shell input swipe 540 1300 540 1900 250
+        else
+            adb shell input swipe 540 1900 540 700 200
+            adb shell input swipe 540 700 540 1900 200
+        fi
+    done
+}
+
+gfx() {
+    adb shell dumpsys gfxinfo "$1" | awk '
+        /Total frames rendered/ { total = $4 }
+        /Janky frames:/ { janky = $3 " " $4 }
+        /^50th percentile/ { p50 = $3 }
+        /^90th percentile/ { p90 = $3 }
+        /^99th percentile/ { p99 = $3 }
+        END { print "frames=" total " janky=" janky " p50=" p50 " p90=" p90 " p99=" p99 }'
+}
+
 echo "$STATES" | while IFS='|' read -r state destination tap scroll action; do
     [ -z "$state" ] && continue
     if [ $# -gt 0 ]; then
         case " $* " in *" $state "*) ;; *) continue ;; esac
+    fi
+    if [ "$PERF" = "1" ]; then
+        open_original "$tap" "$scroll"
+        adb shell dumpsys gfxinfo "$ORIGINAL" reset > /dev/null
+        swipe_for_5s "$destination"
+        echo "$state original: $(gfx "$ORIGINAL")"
+        open_view "$destination"
+        adb shell dumpsys gfxinfo "$VIEW" reset > /dev/null
+        swipe_for_5s "$destination"
+        echo "$state view: $(gfx "$VIEW")"
+        continue
     fi
     if [ "$VIEW_ONLY" = "1" ]; then
         open_view "$destination"
