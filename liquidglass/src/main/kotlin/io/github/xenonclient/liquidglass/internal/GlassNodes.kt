@@ -76,17 +76,6 @@ internal class GlassNodes {
 
     companion object {
 
-        fun drawNode(canvas: Canvas, node: RenderNode, dx: Float, dy: Float) {
-            if (dx != 0f || dy != 0f) {
-                val count = canvas.save()
-                canvas.translate(dx, dy)
-                canvas.drawRenderNode(node)
-                canvas.restoreToCount(count)
-            } else {
-                canvas.drawRenderNode(node)
-            }
-        }
-
         fun transformToGlobal(view: View, out: Matrix) {
             out.reset()
             view.transformMatrixToGlobal(out)

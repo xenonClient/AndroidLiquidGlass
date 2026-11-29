@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.util.AttributeSet
 import android.widget.FrameLayout
+import io.github.xenonclient.liquidglass.highlight.Highlight
+import io.github.xenonclient.liquidglass.shadow.InnerShadow
+import io.github.xenonclient.liquidglass.shadow.Shadow
 import io.github.xenonclient.liquidglass.shapes.Shape
 
 /**
@@ -17,7 +20,12 @@ import io.github.xenonclient.liquidglass.shapes.Shape
  *     blur(2.dp)
  *     lens(12.dp, 24.dp)
  * }
+ * glass.highlight = Highlight.Default
+ * glass.shadow = Shadow.Default
  * ```
+ *
+ * The shadow is drawn outside the layout's bounds; turn off `clipChildren` on the parents it
+ * should extend over.
  *
  * All logic lives in [LiquidGlassDelegate]; use the delegate directly to make another view a glass.
  */
@@ -36,6 +44,15 @@ open class LiquidGlassLayout @JvmOverloads constructor(
 
     /** See [LiquidGlassDelegate.effects]. */
     var effects: (BackdropEffectScope.() -> Unit)? by delegate::effects
+
+    /** See [LiquidGlassDelegate.highlight]. */
+    var highlight: Highlight? by delegate::highlight
+
+    /** See [LiquidGlassDelegate.shadow]. */
+    var shadow: Shadow? by delegate::shadow
+
+    /** See [LiquidGlassDelegate.innerShadow]. */
+    var innerShadow: InnerShadow? by delegate::innerShadow
 
     /** See [LiquidGlassDelegate.onDrawBehind]. */
     var onDrawBehind: ((canvas: Canvas) -> Unit)? by delegate::onDrawBehind

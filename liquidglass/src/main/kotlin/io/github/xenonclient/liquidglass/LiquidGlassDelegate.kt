@@ -5,10 +5,15 @@ import android.graphics.Matrix
 import android.os.Build
 import android.view.View
 import android.view.ViewTreeObserver
+import io.github.xenonclient.liquidglass.highlight.Highlight
+import io.github.xenonclient.liquidglass.internal.Decorations
 import io.github.xenonclient.liquidglass.internal.GlassEffectApi31
 import io.github.xenonclient.liquidglass.internal.GlassNodes
+import io.github.xenonclient.liquidglass.internal.clipOutline
 import io.github.xenonclient.liquidglass.internal.isRenderEffectSupported
 import io.github.xenonclient.liquidglass.internal.isRenderNodeSupported
+import io.github.xenonclient.liquidglass.shadow.InnerShadow
+import io.github.xenonclient.liquidglass.shadow.Shadow
 import io.github.xenonclient.liquidglass.shapes.Rectangle
 import io.github.xenonclient.liquidglass.shapes.Shape
 import io.github.xenonclient.liquidglass.shapes.ShapeOutline
@@ -27,23 +32,36 @@ import io.github.xenonclient.liquidglass.shapes.resolveShapeOutline
  * override fun onDetachedFromWindow() { super.onDetachedFromWindow(); delegate.onDetachedFromWindow() }
  * ```
  *
- * Drawing order, bottom to top, all clipped to [shape]: [onDrawBehind], the backdrop with
- * [effects] applied ([onDrawBackdrop] wraps it), [onDrawSurface], the host's own drawing
- * (background, content, children), [onDrawFront], and the host's foreground.
+ * Drawing order, bottom to top:
+ * 1. [shadow], outside the shape.
+ * 2. Clipped to [shape]: [onDrawBehind], the backdrop with [effects] applied ([onDrawBackdrop]
+ *    wraps it), [onDrawSurface], the host's own drawing (background, content, children),
+ *    [onDrawFront].
+ * 3. The host's foreground, clipped to [shape].
+ * 4. [highlight].
+ * 5. [innerShadow].
  *
- * The foreground comes last because it is drawn outside the clip layer, on the host's own canvas,
- * clipped to [shape] there. A `RenderNode` created by an app has no animation host, and Android
- * 12+ ripples recorded into one never animate, so a foreground `RippleDrawable` recorded with the
- * rest would stay invisible. A host that does not forward `onDrawForeground` gets its foreground
- * recorded with the rest, under [onDrawFront].
+ * The foreground is drawn outside the clip layer, on the host's own canvas. A `RenderNode`
+ * created by an app has no animation host, and Android 12+ ripples recorded into one never
+ * animate, so a foreground `RippleDrawable` recorded with the rest would stay invisible. A host
+ * that does not forward `onDrawForeground` gets its foreground recorded with the rest, under
+ * [onDrawFront].
+ *
+ * The original `Modifier.drawBackdrop` turns the highlight and the shadow on by default and
+ * `drawPlainBackdrop` leaves them off. Here they are off until set: assign `Highlight.Default` and
+ * `Shadow.Default` to get what `drawBackdrop` draws by default.
  *
  * What each API level draws:
  * - 33 and up: everything.
  * - 31 and 32: the backdrop with `blur` and color filters; `lens` and `runtimeShaderEffect` are
- *   ignored.
- * - 29 and 30: the backdrop without effects.
- * - 21 to 28, and on any canvas that is not hardware accelerated: no backdrop. The hooks and the
- *   host's drawing are still drawn and clipped.
+ *   ignored. The highlight has its flat color, without the shader.
+ * - 29 and 30: the backdrop without effects, the shadow, the highlight without the shader. No
+ *   inner shadow.
+ * - 21 to 28, and on any canvas that is not hardware accelerated: no backdrop and no
+ *   decorations. The hooks and the host's drawing are still drawn and clipped.
+ *
+ * The shadow extends past the host's bounds. A parent with `clipChildren = true` (the default)
+ * clips it, as does any ancestor within its reach; turn `clipChildren` off where it should show.
  *
  * Use on the UI thread only.
  */
@@ -78,6 +96,27 @@ class LiquidGlassDelegate(private val host: View) {
         set(value) {
             field = value
             invalidateEffects()
+        }
+
+    /** The rim along the outline. `null` (the default) draws none. Reassign to animate. */
+    var highlight: Highlight? = null
+        set(value) {
+            field = value
+            host.invalidate()
+        }
+
+    /** The shadow outside the outline. `null` (the default) draws none. Reassign to animate. */
+    var shadow: Shadow? = null
+        set(value) {
+            field = value
+            host.invalidate()
+        }
+
+    /** The shadow inside the outline, from API 31. `null` (the default) draws none. */
+    var innerShadow: InnerShadow? = null
+        set(value) {
+            field = value
+            host.invalidate()
         }
 
     /** Draws under the backdrop. */
@@ -123,6 +162,7 @@ class LiquidGlassDelegate(private val host: View) {
     }
 
     private val nodes: GlassNodes? = if (isRenderNodeSupported()) GlassNodes() else null
+    private var decorations: Decorations? = null
 
     private val outline = ShapeOutline()
     private var outlineDirty = true
@@ -179,7 +219,11 @@ class LiquidGlassDelegate(private val host: View) {
 
     fun onDetachedFromWindow() {
         removePreDrawListener()
-        if (isRenderNodeSupported()) nodes?.discard()
+        if (isRenderNodeSupported()) {
+            nodes?.discard()
+            decorations?.discard()
+            decorations?.reset()
+        }
         effectScope.reset()
         effectsDirty = true
         hasRecordedTransform = false
@@ -234,11 +278,30 @@ class LiquidGlassDelegate(private val host: View) {
 
         // The view system translated the canvas by the host's scroll; the nodes are recorded in
         // unscrolled view coordinates.
-        // Step 20 draws the shadow here, under the clip layer.
-        GlassNodes.drawNode(canvas, clip, scrollX, scrollY)
-        // Step 20 draws the highlight and the inner shadow here, over the clip layer.
-
+        val count = canvas.save()
+        canvas.translate(scrollX, scrollY)
+        val shadow = shadow
+        val highlight = highlight
+        val innerShadow = innerShadow
+        val decorations = if (shadow != null || highlight != null || innerShadow != null) {
+            decorations ?: Decorations().also { this.decorations = it }
+        } else {
+            null
+        }
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (decorations != null && shadow != null) {
+            decorations.drawShadow(canvas, shadow, outline, w, h, density)
+        }
+        canvas.drawRenderNode(clip)
         drawPendingForeground(canvas, width, height, scrollX, scrollY)
+        if (decorations != null && highlight != null) {
+            decorations.drawHighlight(canvas, highlight, outline, w, h, density)
+        }
+        if (decorations != null && innerShadow != null && isRenderEffectSupported()) {
+            decorations.drawInnerShadow(canvas, innerShadow, outline, w, h, density)
+        }
+        canvas.restoreToCount(count)
     }
 
     /**
@@ -253,16 +316,12 @@ class LiquidGlassDelegate(private val host: View) {
         }
     }
 
+    /** [canvas] is in unscrolled coordinates; the foreground expects the scrolled ones. */
     private fun drawPendingForeground(canvas: Canvas, width: Int, height: Int, scrollX: Float, scrollY: Float) {
         val foreground = pendingForeground ?: return
         pendingForeground = null
         val count = canvas.save()
-        canvas.translate(scrollX, scrollY)
-        if (outline.kind == ShapeOutline.KIND_RECTANGLE) {
-            canvas.clipRect(0, 0, width, height)
-        } else {
-            canvas.clipPath(outline.path)
-        }
+        clipOutline(canvas, outline, width.toFloat(), height.toFloat())
         canvas.translate(-scrollX, -scrollY)
         foreground(canvas)
         canvas.restoreToCount(count)
