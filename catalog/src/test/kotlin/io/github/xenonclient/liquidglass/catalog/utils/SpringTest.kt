@@ -1,6 +1,5 @@
 package io.github.xenonclient.liquidglass.catalog.utils
 
-import androidx.compose.animation.core.FloatSpringSpec
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -9,6 +8,9 @@ import kotlin.math.abs
 /**
  * A01: the closed-form spring against Compose's `FloatSpringSpec`. A02: retargeting keeps the
  * velocity. Trajectories go to `catalog/build/reports/spring/` as CSV.
+ *
+ * The Compose trajectories were written to `resources/frozen/spring-compose.csv` by :parity's
+ * `FreezeOriginalTest` before the Compose modules were removed.
  */
 class SpringTest {
 
@@ -22,17 +24,25 @@ class SpringTest {
 
     private val reportDir = File(System.getProperty("user.dir"), "build/reports/spring").apply { mkdirs() }
 
+    /** (damping ratio, stiffness, initial velocity) to the Compose (value, velocity) every 4 ms. */
+    private val composeTrajectories: Map<Triple<Float, Float, Float>, List<Pair<Float, Float>>> by lazy {
+        val text = checkNotNull(javaClass.classLoader!!.getResource("frozen/spring-compose.csv")).readText()
+        text.lines().drop(1).filter { it.isNotBlank() }
+            .map { it.split(',') }
+            .groupBy({ Triple(it[0].toFloat(), it[1].toFloat(), it[2].toFloat()) }, { it[4].toFloat() to it[5].toFloat() })
+    }
+
     @Test
     fun a01SpringMatchesCompose() {
         var worstValue = 0f
         var worstVelocity = 0f
         for (spec in specs) for (initialVelocity in listOf(0f, 5f)) {
-            val compose = FloatSpringSpec(spec.dampingRatio, spec.stiffness, spec.visibilityThreshold)
+            val compose = checkNotNull(composeTrajectories[Triple(spec.dampingRatio, spec.stiffness, initialVelocity)])
+            check(compose.size == 251)
             val csv = StringBuilder("time_ms,compose_value,view_value,compose_velocity,view_velocity\n")
-            for (ms in 0..1000 step 4) {
+            for ((index, ms) in (0..1000 step 4).withIndex()) {
                 val nanos = ms * 1_000_000L
-                val composeValue = compose.getValueFromNanos(nanos, 0f, 1f, initialVelocity)
-                val composeVelocity = compose.getVelocityFromNanos(nanos, 0f, 1f, initialVelocity)
+                val (composeValue, composeVelocity) = compose[index]
                 val value = springValueAt(spec, 0f, 1f, initialVelocity, nanos)
                 val velocity = springVelocityAt(spec, 0f, 1f, initialVelocity, nanos)
                 worstValue = maxOf(worstValue, abs(value - composeValue))

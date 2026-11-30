@@ -41,8 +41,6 @@ dependencies {
     implementation(project(":liquidglass"))
 
     testImplementation(libs.junit)
-    // Reference spring trajectories (A01). Test source set only.
-    testImplementation(libs.androidx.compose.animation.core)
 
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
