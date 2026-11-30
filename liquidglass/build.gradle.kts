@@ -3,7 +3,13 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     // AGP 9 compiles Kotlin itself; there is no separate Kotlin plugin.
     alias(libs.plugins.android.library)
+    `maven-publish`
 }
+
+// The coordinates consumers use. With includeBuild, Gradle substitutes this project for
+// io.github.xenonclient:liquidglass only if group and project name match.
+group = "io.github.xenonclient"
+version = "0.1.0"
 
 android {
     namespace = "io.github.xenonclient.liquidglass"
@@ -25,11 +31,37 @@ android {
         error += "NewApi"
         abortOnError = true
     }
+
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+        }
+    }
 }
 
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_11
+    }
+}
+
+// Local publishing only (publishToMavenLocal). Signing and Maven Central are not set up yet.
+publishing {
+    publications {
+        register<MavenPublication>("release") {
+            artifactId = "liquidglass"
+            afterEvaluate { from(components["release"]) }
+            pom {
+                name = "liquidglass"
+                description = "Liquid glass effects for Android views, rendered from RenderNode-captured backdrops."
+                licenses {
+                    license {
+                        name = "The Apache License, Version 2.0"
+                        url = "https://www.apache.org/licenses/LICENSE-2.0.txt"
+                    }
+                }
+            }
+        }
     }
 }
 
