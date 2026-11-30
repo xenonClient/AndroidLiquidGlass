@@ -1,0 +1,13 @@
+HighlightStyle.Plain.color=1644167167
+HighlightStyle.Default.color=-2130706433
+HighlightStyle.Ambient.color=1644167167
+HighlightStyle.Ambient(0.7).color=-1275068417
+Highlight.Default.width=0.5
+Highlight.Default.blurRadius=0.25
+Shadow.Default.color=436207616
+Shadow.Default.offset.y=4.0
+InnerShadow.Default.color=637534208
+InnerShadow.Default.offset.y=24.0
+HighlightStyle.Default.blendMode=Plus
+HighlightStyle.Ambient.blendMode=SrcOver
+Shadow.Default.blendMode=SrcOver

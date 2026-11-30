@@ -82,6 +82,9 @@ class ShapeOutlineParityTest {
     @Test
     fun outlinesMatchTheOriginal() {
         val report = StringBuilder()
+        // The original's samples, frozen for :liquidglass's ShapeOutlineTest (Prompts/50 §1.6).
+        // One line per case: name;width;height;rtl;length;x0,y0,x1,y1,...
+        val frozen = StringBuilder()
         var worst = 0.0
         for (shape in shapes) for ((w, h) in sizes) for (rtl in listOf(false, true)) {
             val composePath = ComposePath().apply {
@@ -104,6 +107,7 @@ class ShapeOutlineParityTest {
             )
             val a = samples(composePath)
             val b = samples(viewPath)
+            frozen.append("${shape.name};$w;$h;$rtl;${PathMeasure(composePath, false).length};${a.joinToString(",")}\n")
             var max = 0.0
             for (i in 0 until a.size / 2) {
                 max = maxOf(max, hypot((a[i * 2] - b[i * 2]).toDouble(), (a[i * 2 + 1] - b[i * 2 + 1]).toDouble()))
@@ -115,5 +119,6 @@ class ShapeOutlineParityTest {
         report.append("S01 worst=$worst\n")
         android.util.Log.i("ShapeOutlineParityTest", report.toString())
         ParityReport.writeText("S01.txt", report.toString())
+        ParityReport.writeText("S01-compose-outlines.txt", frozen.toString())
     }
 }

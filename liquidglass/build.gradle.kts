@@ -43,3 +43,18 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.junit)
 }
+
+// The golden test writes its images and metrics to the additional test output, which AGP pulls
+// into this module's build directory. Collect them where the reports are expected.
+val collectGoldenReports by tasks.registering(Sync::class) {
+    from(layout.buildDirectory.dir("outputs/connected_android_test_additional_output/debugAndroidTest/connected")) {
+        include("**/golden/**")
+        eachFile { path = path.substringAfter("golden/") }
+        includeEmptyDirs = false
+    }
+    into(rootProject.layout.buildDirectory.dir("reports/golden"))
+}
+
+tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach {
+    finalizedBy(collectGoldenReports)
+}
