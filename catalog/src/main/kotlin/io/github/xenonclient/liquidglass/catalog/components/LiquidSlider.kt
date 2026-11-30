@@ -72,7 +72,9 @@ class LiquidSlider(
                 didDrag = dx != 0f
             }
             val delta = (valueRange.endInclusive - valueRange.start) * (dx / trackWidth)
-            onValueChange((targetValue + delta).coerceIn(valueRange))
+            val newValue = (targetValue + delta).coerceIn(valueRange)
+            updateValue(newValue)
+            onValueChange(newValue)
         },
         onUpdate = { applyAnimation() }
     )

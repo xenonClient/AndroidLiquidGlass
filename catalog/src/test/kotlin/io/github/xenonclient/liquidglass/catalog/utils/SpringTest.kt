@@ -47,26 +47,6 @@ class SpringTest {
         assertTrue("A01 velocity error $worstVelocity", worstVelocity <= 1e-2f)
     }
 
-    /** Frames on demand, 4 ms apart. */
-    private class ManualClock : FrameClock {
-        val pending = ArrayList<(Long) -> Unit>()
-        var time = 0L
-        override fun postFrame(callback: (Long) -> Unit) {
-            pending += callback
-        }
-
-        override fun removeFrame(callback: (Long) -> Unit) {
-            pending -= callback
-        }
-
-        fun advance(millis: Long = 4) {
-            time += millis * 1_000_000L
-            val run = ArrayList(pending)
-            pending.clear()
-            run.forEach { it(time) }
-        }
-    }
-
     @Test
     fun a02RetargetingKeepsTheVelocity() {
         val clock = ManualClock()
