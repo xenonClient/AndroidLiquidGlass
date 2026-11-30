@@ -23,9 +23,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Glass"
-include(":backdrop")
-include(":app")
-include(":androidApp")
 include(":liquidglass")
-include(":parity")
 include(":catalog")
