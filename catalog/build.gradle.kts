@@ -1,6 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-// The catalog app, ported from the Compose catalog (app/, androidApp/) to Android views.
+// The catalog app: the upstream catalog (removed in step 50), ported to Android views.
 // Framework APIs only: no androidx at runtime besides what :liquidglass brings (androidx.annotation).
 plugins {
     alias(libs.plugins.android.application)

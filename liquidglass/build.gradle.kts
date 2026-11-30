@@ -1,8 +1,8 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    // The Android Gradle Plugin is already on the root build classpath; AGP 9 compiles Kotlin itself.
-    id("com.android.library")
+    // AGP 9 compiles Kotlin itself; there is no separate Kotlin plugin.
+    alias(libs.plugins.android.library)
 }
 
 android {
