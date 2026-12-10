@@ -126,6 +126,7 @@ would stay invisible.
 | `Modifier.drawBackdrop(backdrop, shape, effects, highlight, shadow, innerShadow, layerBlock, exportedBackdrop, onDrawBehind, onDrawBackdrop, onDrawSurface, onDrawFront)` | `LiquidGlassLayout` / `LiquidGlassDelegate` properties of the same names | **Highlight and shadow are off until set** (`drawBackdrop` turns them on by default). `layerBlock` does not exist: use the view's transformation properties. `exportedBackdrop` is a read-only property of the glass, not an argument |
 | `Modifier.drawPlainBackdrop(...)` | The same properties, leaving `highlight` and `shadow` `null` | |
 | `Modifier.layerBackdrop(backdrop)`, `rememberLayerBackdrop(graphicsLayer, onDraw)` | `BackdropSourceLayout` / `BackdropSourceDelegate`, their `backdrop`, `onDrawBackdropSource` / `onDraw` | No `graphicsLayer` property |
+| — | `BackdropSourceDelegate.groundBackdrop` | **New**: what the source paints under its children (its background drawable, wrapped by `onDraw`). It holds no child, so a glass inside the source can show it |
 | `rememberBackdrop(backdrop, onDraw)` | `Backdrop.withDraw(onDraw)` | |
 | `rememberCanvasBackdrop(onDraw)` | `canvasBackdrop(onDraw)` | |
 | `rememberCombinedBackdrop(...)` (2, 3 or vararg) | `combinedBackdrop(vararg)` | |
@@ -164,6 +165,8 @@ render effect when the source changes, because of a HWUI bug fixed in 32 (commit
 
 - **The glass must be outside its source.** A glass inside the content it shows would draw
   itself; drawing throws `IllegalStateException` (`Backdrop.canServe` tells you beforehand).
+  Such a glass can show the source's `groundBackdrop` instead: the source's background without
+  its children, not what the other children draw behind the glass.
 - **Only the same window.** A glass shows content of its own window. Dialogs and popups are other
   windows; to show a dialog over a glass background, draw it as an overlay in the same window.
 - **`SurfaceView` and `TextureView` content does not show** in the backdrop, nor does anything else

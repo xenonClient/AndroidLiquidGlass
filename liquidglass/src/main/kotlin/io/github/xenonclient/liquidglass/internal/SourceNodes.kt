@@ -8,10 +8,11 @@ import android.view.View
 import androidx.annotation.RequiresApi
 
 /**
- * The two nodes a source container records into.
+ * The nodes a source container records into.
  *
  * - [content] holds what the host draws, exactly as it appears on screen.
  * - [backdrop] holds what glasses see: [content], optionally wrapped by the `onDraw` hook.
+ * - [ground] holds what the host paints under its children, for glasses inside the source.
  *
  * Glasses reference [backdrop], so its identity never changes. The screen shows [content], which
  * matches the original, where `layerBackdrop` draws plain content on screen and records the
@@ -22,6 +23,7 @@ internal class SourceNodes {
 
     val content: RenderNode = RenderNode("LiquidGlassSourceContent").apply { clipToBounds = false }
     val backdrop: RenderNode = RenderNode("LiquidGlassSource").apply { clipToBounds = false }
+    val ground: RenderNode = RenderNode("LiquidGlassSourceGround").apply { clipToBounds = false }
 
     /**
      * Records [block] (the host's own `draw` or `dispatchDraw`) and draws the result into [canvas].
@@ -87,6 +89,21 @@ internal class SourceNodes {
         }
     }
 
+    /**
+     * Records [ground] from [draw], in the host's unscrolled view coordinates. Called after every
+     * recording of [content], and when a glass finds [ground] without a display list, for the
+     * same reason as [recordBackdrop].
+     */
+    fun recordGround(width: Int, height: Int, draw: (Canvas) -> Unit) {
+        ground.setPosition(0, 0, width, height)
+        val groundCanvas = ground.beginRecording(width, height)
+        try {
+            draw(groundCanvas)
+        } finally {
+            ground.endRecording()
+        }
+    }
+
     fun ensureBackdropRecorded(
         width: Int,
         height: Int,
@@ -109,6 +126,7 @@ internal class SourceNodes {
     }
 
     fun discard() {
+        ground.discardDisplayList()
         backdrop.discardDisplayList()
         content.discardDisplayList()
     }

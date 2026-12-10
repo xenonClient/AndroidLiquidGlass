@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.view.View
 import android.view.ViewGroup
+import io.github.xenonclient.liquidglass.internal.LayerBackdropApi29
 import io.github.xenonclient.liquidglass.internal.SourceNodes
 import io.github.xenonclient.liquidglass.internal.isRenderNodeSupported
 import io.github.xenonclient.liquidglass.internal.isSelfOrDescendant
@@ -62,6 +63,39 @@ class BackdropSourceDelegate(private val host: ViewGroup) {
     })
 
     /**
+     * What the host paints under its children: its background drawable, wrapped by [onDraw] the
+     * way the content is. A glass inside the host can show it, which it cannot do with [backdrop]:
+     * this one holds none of the host's children, so drawing it makes no cycle. Such a glass shows
+     * the ground even where one of the host's other children is behind it.
+     *
+     * Empty for a host without a background and without [onDraw]; glass over transparent pixels
+     * looks wrong, so give such a glass [emptyBackdrop] instead.
+     */
+    val groundBackdrop: LayerBackdrop = LayerBackdrop(object : LayerSource {
+        override val owner: View get() = host
+
+        override val damageGeneration: Int get() = this@BackdropSourceDelegate.damageGeneration
+
+        override fun draw(canvas: Canvas, matrix: Matrix) {
+            val nodes = nodes ?: return
+            if (!isRenderNodeSupported()) return
+            if (!nodes.ground.hasDisplayList()) recordGround(nodes)
+            LayerBackdropApi29.draw(nodes.ground, canvas, matrix)
+        }
+
+        override fun isCycle(glass: View): Boolean = false
+
+        override fun cycleMessage(glass: View): String = "The ground of $host holds no view, so $glass cannot make a cycle."
+    })
+
+    private fun recordGround(nodes: SourceNodes) {
+        nodes.recordGround(host.width, host.height) { canvas ->
+            val drawGround = { host.background?.draw(canvas) ?: Unit }
+            onDraw?.invoke(canvas, drawGround) ?: drawGround()
+        }
+    }
+
+    /**
      * Wraps what glasses see. Call `drawContent` to draw the host's content. Corresponds to
      * `rememberLayerBackdrop(onDraw = { drawRect(color); drawContent() })` in the original; use it
      * to give a transparent source an opaque background behind glasses. It does not change what
@@ -105,6 +139,7 @@ class BackdropSourceDelegate(private val host: ViewGroup) {
         } finally {
             isRecording = false
         }
+        recordGround(nodes)
         recordCount++
         damageGeneration++
 
