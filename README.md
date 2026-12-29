@@ -86,6 +86,32 @@ original took a `layerBlock`.
 When a value read inside `effects` changes, call `glass.invalidateEffects()` to run the block
 again.
 
+### Panes that merge
+
+`GlassUnion` is one glass of up to eight panes that flow into one another when they are close, like
+the glass views inside iOS 26's `UIGlassContainerEffect`:
+
+```kotlin
+glass.shape = GlassUnion(
+    panes = listOf(
+        GlassPane(left = 0f, top = 0f, right = 132f, bottom = 132f, cornerRadius = 66f),
+        GlassPane(left = 141f, top = 0f, right = 900f, bottom = 132f, cornerRadius = 66f, tint = accent)
+    ),
+    spacing = 18f
+)
+```
+
+- Panes are in pixels, in the host's coordinates, and have to stay inside its bounds.
+- Panes `spacing` apart or further are separate rounded rectangles. Nearer than that their edges
+  reach out to each other, and below two thirds of `spacing` a neck joins them.
+- A pane inside another one changes nothing in the outline, so a new pane can start inside the one
+  it pulls out of.
+- `tint` colors one pane, with the look of the catalog's `LiquidButton`; at a neck two tints mix.
+- To animate, assign a new `GlassUnion` every frame. An equal one is ignored. The library has no
+  springs, gestures or hit testing for panes.
+- The host's children are clipped to the panes. Put content that should not be over the glass, not
+  in it. Without panes the glass draws nothing, its children included.
+
 ### Your own view groups
 
 Both layouts only forward calls to a delegate. To make another view a glass or a source, hold a
@@ -138,6 +164,7 @@ would stay invisible.
 | `Highlight`, `HighlightStyle` (`Plain`, `Default`, `Ambient`) | Same | `HighlightStyle` has no `createShader`: custom styles draw their flat color. Colors are `@ColorInt Int`, blend modes are `GlassBlendMode` |
 | `Shadow`, `InnerShadow`, `lerp(InnerShadow, InnerShadow, Float)` | Same | The `lerp` color interpolation differs from Compose's by at most 1 per channel |
 | Compose `Dp`, `DpOffset`, `Shape`, `BlendMode`; the shapes 1.2.1 library | `Dp`, `DpOffset`, `shapes.Shape` (`Rectangle`, `Capsule`, `RoundedRectangle`, `UnevenRoundedRectangle`, continuous or circular corners), `GlassBlendMode` | No shape `lerp` or `copy` |
+| — | `shapes.GlassUnion`, `GlassPane` | **New**: a shape of several panes that merge (see [above](#panes-that-merge)). `lens` and the highlight follow the merged edge |
 | — | `invalidateEffects()` | **New**: runs `effects` again after a value it reads changed (Compose re-runs it on state reads) |
 | — | `glass.backdrop` can be changed or emptied while attached | New. An empty backdrop creates no effect layer |
 
@@ -155,11 +182,15 @@ The library runs on API 21 and up and leaves out what each level cannot draw:
 On 21–28, and on any canvas that is not hardware accelerated, a glass draws its shape clip, its
 hooks and its own content, and nothing behind it.
 
-**Only API 33 has been run.** Every result in this repository comes from one device (2201116SG,
-API 33). The lower levels are implemented and guarded by lint (`NewApi` is an error), but they
+The panes of a `GlassUnion` merge from API 33. Below that each pane is its own rounded rectangle at
+any distance, and its tint a flat color; on 21–28 that color is all there is.
+
+**Only API 33 and 35 have been run**, each on one device: 2201116SG (API 33), where the library was
+compared with the original, and 2312DRA50G (API 35). `GlassUnion` has only run on the second. The
+lower levels are implemented and guarded by lint (`NewApi` is an error), but they
 have not been run on a device. That includes the API 31 workaround: on 31 a glass re-applies its
 render effect when the source changes, because of a HWUI bug fixed in 32 (commit
-`f49068f09485`). API 34 and up have not been run either.
+`f49068f09485`). API 34 and 36 and up have not been run either.
 
 ## Limitations
 
@@ -180,6 +211,17 @@ render effect when the source changes, because of a HWUI bug fixed in 32 (commit
   while scrolling at 120 Hz with saturation, blur and lens: one glass 0% janky frames, six 0.5%,
   twelve 47.8%. Re-recording a glass every frame costs almost nothing; the number of effect layers
   is the cost. Glasses do not share a blur.
+- **A `GlassUnion` costs its host's whole area.** Its panes share one effect layer, but the layer is
+  as large as the host, the empty parts between the panes included. Keep the host close around the
+  panes. It is one layer instead of several, not a cheaper picture: a row of three panes over a
+  moving background takes a GPU p50 of 8 ms, and three separate glasses 5 to 8 ms, both with at most
+  0.2% janky frames at 120 Hz. With a circle dragged into the capsule and out, 5% of the frames are
+  janky against 4–7% for the three glasses, which cannot merge
+  (`scripts/catalog-compare.sh --view-only --perf`, debug build, 2312DRA50G).
+- **An inner shadow makes a moving `GlassUnion` slower.** The shadow and the highlight of a union are
+  drawn from its distance function; the inner shadow still follows the path, which HWUI rasterizes
+  on the CPU again whenever a pane moves.
+- **A `GlassUnion` has circular corners**, not continuous ones.
 - **The shadow is clipped by parents that clip their children.** Turn `clipChildren` off on the
   parents it should extend over.
 - **Recycled list items cost more.** `ListView` (and other recyclers) detach off-screen items from
@@ -202,7 +244,7 @@ Behavior kept from the original on purpose:
 
 Not verified:
 
-- API 21–32 and API 34 and up (see above), including the catalog's fallbacks on those levels.
+- API 21–32, 34, and 36 and up (see above), including the catalog's fallbacks on those levels.
 - Other windows, `WebView` content, a glass on top of another glass's source.
 - The drawing of hooks on a software canvas (only that it does not throw).
 - Cycle detection between exported backdrops that use each other.
@@ -212,7 +254,8 @@ Not verified:
 ## Demo
 
 `:catalog` is the original catalog app, ported to Android views without Compose or androidx: 14
-screens and the `LiquidButton`, `LiquidToggle`, `LiquidSlider` and `LiquidBottomTabs` components.
+screens and the `LiquidButton`, `LiquidToggle`, `LiquidSlider` and `LiquidBottomTabs` components. A
+fifteenth screen, "Glass union", has panes to drag together and apart.
 The library ships no components; these show how to build them.
 
 ```sh
@@ -239,7 +282,12 @@ adb shell am start -n io.github.xenonclient.liquidglass.catalog/.MainActivity --
   the renderings that matched the original Compose library. Goldens are per device and API level
   (`liquidglass/src/androidTest/assets/goldens/<model>-api<level>/`), because blur and shader
   rounding differ between GPUs. On a device without goldens the test is **skipped**, not passed.
-  Reports go to `build/reports/golden/`.
+  Reports go to `build/reports/golden/`. The goldens of 2201116SG matched the original; those of
+  2312DRA50G were recorded from this library before `GlassUnion` was added, and guard against changes
+  only. Pass the instrumentation argument `recordGoldens=true` to record a device's.
+- `GlassUnionTest` compares a union of one pane, and of panes apart, with the same rounded
+  rectangles, and the shader's distance function with the Kotlin one the outline is traced with. The
+  JVM tests in `union/` cover the distance function and the outline.
 - `ShapeOutlineTest` and `FrozenOriginalTest` compare shape outlines, shader strings, decoration
   defaults and `InnerShadow` interpolation with values taken from the original before it was
   removed.
