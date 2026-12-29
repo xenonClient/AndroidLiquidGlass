@@ -12,7 +12,14 @@
 # `dumpsys gfxinfo` (reset first) gives the janky frame ratio and the p50/p90/p99 frame times.
 #
 # With --view-only, only the View catalog is captured (build/reports/catalog/view/<state>.png),
-# e.g. for README screenshots after the original catalog is gone.
+# e.g. for README screenshots after the original catalog is gone. --view-only --perf measures only
+# the View catalog.
+#
+# The GlassUnion states have no counterpart in the original; use them with --view-only. For --perf,
+# GlassUnionDrag and GlassUnionDragThree drag a circle into the capsule and back, as one glass of
+# three panes and as three glasses; GlassUnionRest and GlassUnionRestThree keep the panes still over
+# a moving background. The glass is as high as a row of panes there, as it would be in an app;
+# GlassUnionRestTall has the screen's own 200 dp, for what the empty area costs.
 #
 # Requirements: both apps installed, one device pinned with ANDROID_SERIAL, `magick` on PATH.
 # The original catalog has no direct entry point, so it is driven by tapping its home list. The
@@ -28,6 +35,13 @@ PERF=0
 if [ "$1" = "--view-only" ]; then VIEW_ONLY=1; shift; fi
 if [ "$1" = "--perf" ]; then PERF=1; shift; fi
 mkdir -p "$OUT/raw" "$OUT/view"
+
+# The left circle of the GlassUnion screen, read on a 1220 x 2712 device at density 3 (2312DRA50G).
+# UNION_ROW_Y is where it is with UNION_ROW.
+UNION_X=132
+UNION_Y=690
+UNION_ROW="--ez bare true --ei height 72"
+UNION_ROW_Y=498
 
 # state | destination | home tap y (original) | home scroll before tapping (0/1) | action after opening
 STATES="
@@ -52,6 +66,13 @@ ProgressiveBlur|ProgressiveBlur|1968|1|none
 ScrollContainer|ScrollContainer|2114|1|none
 ScrollContainerHalf|ScrollContainer|2114|1|swipe:540:1800:540:900:3000
 LazyScrollContainer|LazyScrollContainer|2260|1|none
+GlassUnion|GlassUnion|0|0|none
+GlassUnionJoined|GlassUnion|0|0|swipe:$UNION_X:$UNION_Y:$((UNION_X + 40)):$UNION_Y:800
+GlassUnionDrag|GlassUnion $UNION_ROW|0|0|none
+GlassUnionDragThree|GlassUnion $UNION_ROW --ez separate true|0|0|none
+GlassUnionRest|GlassUnion $UNION_ROW --ez moving true|0|0|none
+GlassUnionRestThree|GlassUnion $UNION_ROW --ez moving true --ez separate true|0|0|none
+GlassUnionRestTall|GlassUnion --ez bare true --ez moving true|0|0|none
 "
 
 settle() { sleep "${1:-2}"; }
@@ -73,7 +94,9 @@ open_original() {
 }
 
 open_view() {
-    adb shell am start -W -S -n "$VIEW/.MainActivity" --es destination "$1" > /dev/null
+    # Unquoted: a destination may be followed by more intent extras.
+    # shellcheck disable=SC2086
+    adb shell am start -W -S -n "$VIEW/.MainActivity" --es destination $1 > /dev/null
     settle 3
 }
 
@@ -105,17 +128,27 @@ act_and_capture() {
 BUTTON_Y=935
 
 # Repeats a swipe pattern for 5 seconds. ControlCenter drags the background up and down; the
-# scroll containers scroll up and down.
+# scroll containers scroll up and down; GlassUnion drags its left circle.
 swipe_for_5s() {
     end=$(( $(date +%s) + 5 ))
     while [ "$(date +%s)" -lt "$end" ]; do
-        if [ "$1" = "ControlCenter" ]; then
-            adb shell input swipe 540 1900 540 1300 250
-            adb shell input swipe 540 1300 540 1900 250
-        else
-            adb shell input swipe 540 1900 540 700 200
-            adb shell input swipe 540 700 540 1900 200
-        fi
+        case "$1" in
+            ControlCenter)
+                adb shell input swipe 540 1900 540 1300 250
+                adb shell input swipe 540 1300 540 1900 250
+                ;;
+            *moving*)
+                sleep 1
+                ;;
+            GlassUnion*)
+                adb shell input swipe $UNION_X $UNION_ROW_Y $((UNION_X + 120)) $UNION_ROW_Y 600
+                adb shell input swipe $((UNION_X + 120)) $UNION_ROW_Y $UNION_X $UNION_ROW_Y 600
+                ;;
+            *)
+                adb shell input swipe 540 1900 540 700 200
+                adb shell input swipe 540 700 540 1900 200
+                ;;
+        esac
     done
 }
 
@@ -137,10 +170,12 @@ echo "$STATES" | while IFS='|' read -r state destination tap scroll action; do
         case " $* " in *" $state "*) ;; *) continue ;; esac
     fi
     if [ "$PERF" = "1" ]; then
-        open_original "$tap" "$scroll"
-        adb shell dumpsys gfxinfo "$ORIGINAL" reset > /dev/null
-        swipe_for_5s "$destination"
-        echo "$state original: $(gfx "$ORIGINAL")"
+        if [ "$VIEW_ONLY" = "0" ]; then
+            open_original "$tap" "$scroll"
+            adb shell dumpsys gfxinfo "$ORIGINAL" reset > /dev/null
+            swipe_for_5s "$destination"
+            echo "$state original: $(gfx "$ORIGINAL")"
+        fi
         open_view "$destination"
         adb shell dumpsys gfxinfo "$VIEW" reset > /dev/null
         swipe_for_5s "$destination"
