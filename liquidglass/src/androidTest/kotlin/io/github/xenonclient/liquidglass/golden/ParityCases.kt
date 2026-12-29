@@ -76,7 +76,19 @@ sealed interface ShapeSpec {
         val bottomStartDp: Float,
         val continuous: Boolean = true
     ) : ShapeSpec
+
+    /** Not in the original. Pixels, relative to the glass. */
+    data class Union(val panes: List<PaneSpec>, val spacing: Float) : ShapeSpec
 }
+
+data class PaneSpec(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val radius: Float,
+    val tint: Int = 0
+)
 
 sealed interface EffectSpec {
     data object Vibrancy : EffectSpec
@@ -135,6 +147,33 @@ object ParityCases {
         EffectSpec.Vibrancy,
         EffectSpec.Blur(2f),
         EffectSpec.Lens(12f, 24f)
+    )
+
+    /** A circle, a capsule and a circle, as in the input row of a chat. */
+    private fun row(leftGap: Float, rightGap: Float, leftTint: Int = 0, rightTint: Int = 0) = listOf(
+        PaneSpec(0f, 100f, 160f, 260f, 80f, leftTint),
+        PaneSpec(160f + leftGap, 100f, 640f - rightGap, 260f, 80f),
+        PaneSpec(640f, 100f, 800f, 260f, 80f, rightTint)
+    )
+
+    private fun union(panes: List<PaneSpec>) =
+        glass(ShapeSpec.Union(panes, spacing = 18f), *liquidButton).copy(highlight = HighlightSpec.Default, shadow = ShadowSpec())
+
+    /**
+     * Glasses of several panes. The original has nothing like them, so their goldens are the
+     * renderings that were looked at when the shape was added (Prompts/60-glass-union.report.md).
+     */
+    val unions: List<ParityCase> = listOf(
+        ParityCase("U01", union(row(leftGap = 24f, rightGap = 24f))),
+        ParityCase("U02", union(row(leftGap = 9f, rightGap = 3f))),
+        ParityCase(
+            "U03",
+            union(listOf(PaneSpec(60f, 40f, 460f, 240f, 60f), PaneSpec(380f, 120f, 740f, 340f, 90f)))
+        ),
+        ParityCase(
+            "U04",
+            union(row(leftGap = 6f, rightGap = -60f, leftTint = 0xFFFF8D28.toInt(), rightTint = 0xFF0088FF.toInt()))
+        )
     )
 
     val all: List<ParityCase> = listOf(
@@ -221,5 +260,5 @@ object ParityCases {
         )
     )
 
-    fun byId(id: String): ParityCase = all.first { it.id == id }
+    fun byId(id: String): ParityCase = (all + unions).first { it.id == id }
 }

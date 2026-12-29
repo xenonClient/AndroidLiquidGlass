@@ -46,7 +46,7 @@ class GoldenTest(private val case: ParityCase) {
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
-        fun cases(): List<ParityCase> = ParityCases.all
+        fun cases(): List<ParityCase> = ParityCases.all + ParityCases.unions
 
         private const val MARGIN = 64
         const val MEAN_LIMIT = 1.0
@@ -67,6 +67,10 @@ class GoldenTest(private val case: ParityCase) {
         val assets = instrumentation.context.assets
         val names = assets.list(deviceFolder).orEmpty()
         assumeTrue("no goldens for $deviceFolder", names.isNotEmpty())
+        if (case in ParityCases.unions) {
+            // Added later than the parity cases, on another device.
+            assumeTrue("$deviceFolder has no ${case.id}.png", "${case.id}.png" in names)
+        }
         assertTrue("$deviceFolder has no ${case.id}.png", "${case.id}.png" in names)
         return assets.open("$deviceFolder/${case.id}.png").use { BitmapFactory.decodeStream(it) }
     }

@@ -27,6 +27,8 @@ import io.github.xenonclient.liquidglass.effects.opacity
 import io.github.xenonclient.liquidglass.effects.runtimeShaderEffect
 import io.github.xenonclient.liquidglass.effects.vibrancy
 import io.github.xenonclient.liquidglass.shapes.Capsule
+import io.github.xenonclient.liquidglass.shapes.GlassPane
+import io.github.xenonclient.liquidglass.shapes.GlassUnion
 import io.github.xenonclient.liquidglass.shapes.Rectangle
 import io.github.xenonclient.liquidglass.shapes.RoundedCornerStyle
 import io.github.xenonclient.liquidglass.shapes.RoundedRectangle
@@ -142,6 +144,10 @@ private fun ShapeSpec.toView(): Shape {
             bottomEnd = bottomEndDp.dp,
             bottomStart = bottomStartDp.dp,
             style = style(continuous)
+        )
+        is ShapeSpec.Union -> GlassUnion(
+            panes.map { GlassPane(it.left, it.top, it.right, it.bottom, it.radius, it.tint) },
+            spacing
         )
     }
 }
