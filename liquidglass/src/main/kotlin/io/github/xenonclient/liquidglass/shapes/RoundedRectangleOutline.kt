@@ -21,6 +21,7 @@
 package io.github.xenonclient.liquidglass.shapes
 
 import android.graphics.Path
+import io.github.xenonclient.liquidglass.internal.PaneField
 
 /**
  * The outline a [Shape] resolves to for a given size. Mirrors Compose's `Outline` kinds so the
@@ -40,9 +41,17 @@ internal class ShapeOutline {
 
     val path: Path = Path()
 
+    /**
+     * The panes of a [GlassUnion] that has several, where they can merge (API 33). Its shadow and
+     * highlight are drawn from this instead of from [path].
+     */
+    var mergingField: PaneField? = null
+        private set
+
     fun setRectangle(width: Float, height: Float) {
         kind = KIND_RECTANGLE
         radius = 0f
+        mergingField = null
         path.reset()
         path.addRect(0f, 0f, width, height, Path.Direction.CCW)
     }
@@ -52,6 +61,7 @@ internal class ShapeOutline {
         // Compose sets a uniform round rect directly and turns any other round rect into a path.
         kind = if (uniform) KIND_ROUNDED else KIND_PATH
         radius = if (uniform) topLeft else 0f
+        mergingField = null
         path.reset()
         path.addRoundRect(
             0f, 0f, width, height,
@@ -69,6 +79,13 @@ internal class ShapeOutline {
     fun setPath() {
         kind = KIND_PATH
         radius = 0f
+        mergingField = null
+    }
+
+    /** Marks [path], already filled, as the outline of these panes. */
+    fun setMerging(field: PaneField) {
+        setPath()
+        mergingField = field
     }
 
     companion object {

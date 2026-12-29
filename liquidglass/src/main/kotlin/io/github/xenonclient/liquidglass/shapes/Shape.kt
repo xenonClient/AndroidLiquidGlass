@@ -5,9 +5,10 @@ import android.graphics.Path
 /**
  * The outline of a glass. Used to clip the glass and, for refraction, to describe its corners.
  *
- * The built-in shapes are [Rectangle], [RoundedRectangle], [UnevenRoundedRectangle] and [Capsule].
- * Any other shape can be expressed through [buildPath] alone. Such a shape cannot be used with
- * `lens`, which needs [cornerRadii].
+ * The built-in shapes are [Rectangle], [RoundedRectangle], [UnevenRoundedRectangle], [Capsule] and
+ * [GlassUnion], which is several rounded rectangles that merge. Any other shape can be expressed
+ * through [buildPath] alone. Such a shape cannot be used with `lens`, which needs [cornerRadii] or
+ * a [GlassUnion].
  *
  * `layoutDirection` is [android.view.View.LAYOUT_DIRECTION_LTR] or [android.view.View.LAYOUT_DIRECTION_RTL].
  */
@@ -40,6 +41,7 @@ internal fun resolveShapeOutline(
         is Capsule -> shape.resolveOutline(width, height, out)
         is RoundedRectangle -> shape.resolveOutline(width, height, density, out)
         is UnevenRoundedRectangle -> shape.resolveOutline(width, height, density, layoutDirection, out)
+        is GlassUnion -> shape.resolveOutline(width, height, density, layoutDirection, out)
         else -> {
             shape.buildPath(width, height, density, layoutDirection, out.path)
             out.setPath()

@@ -14,6 +14,7 @@ import io.github.xenonclient.liquidglass.internal.isRenderEffectSupported
 import io.github.xenonclient.liquidglass.internal.isRenderNodeSupported
 import io.github.xenonclient.liquidglass.shadow.InnerShadow
 import io.github.xenonclient.liquidglass.shadow.Shadow
+import io.github.xenonclient.liquidglass.shapes.GlassUnion
 import io.github.xenonclient.liquidglass.shapes.Rectangle
 import io.github.xenonclient.liquidglass.shapes.Shape
 import io.github.xenonclient.liquidglass.shapes.ShapeOutline
@@ -83,10 +84,19 @@ class LiquidGlassDelegate(private val host: View) {
             host.invalidate()
         }
 
+    /**
+     * The outline of the glass. Reassign to change it. Assigning a [GlassUnion] that equals the
+     * current one does nothing, so it can be assigned every frame.
+     */
     var shape: Shape = Rectangle
         set(value) {
+            val previous = field
+            if (value is GlassUnion && value == previous) return
             field = value
-            outlineDirty = true
+            // New tints on the same panes keep the outline, and with it the recorded shadows.
+            if (value !is GlassUnion || previous !is GlassUnion || !value.field.hasSameOutline(previous.field)) {
+                outlineDirty = true
+            }
             effectsDirty = true
             host.invalidate()
         }
@@ -305,6 +315,9 @@ class LiquidGlassDelegate(private val host: View) {
 
     fun draw(canvas: Canvas, superDraw: (Canvas) -> Unit) {
         hasRecordedTransform = computeTrackingState(recordedState)?.also { recordedState = it } != null
+
+        // An empty outline does not clip a node, so nothing may be drawn into it.
+        if ((shape as? GlassUnion)?.field?.count == 0) return
 
         val nodes = nodes
         if (nodes == null || !isRenderNodeSupported() || !canvas.isHardwareAccelerated) {
