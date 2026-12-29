@@ -16,7 +16,8 @@ import android.window.OnBackInvokedDispatcher
 import io.github.xenonclient.liquidglass.catalog.destinations.createDestination
 
 /**
- * One activity that swaps the 14 destinations, like the original `MainContent`.
+ * One activity that swaps the destinations, like the original `MainContent`: its 14, and
+ * [CatalogDestination.GlassUnion].
  *
  * The intent extra `destination` (a [CatalogDestination] name) opens a destination directly. The
  * original has no such entry point; the comparison script and the tests use it.

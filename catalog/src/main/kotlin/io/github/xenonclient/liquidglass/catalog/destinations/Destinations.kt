@@ -19,6 +19,7 @@ fun destinationFactory(destination: CatalogDestination): ((MainActivity) -> View
     CatalogDestination.ControlCenter -> ::createControlCenter
     CatalogDestination.Magnifier -> ::createMagnifier
     CatalogDestination.GlassPlayground -> ::createGlassPlayground
+    CatalogDestination.GlassUnion -> ::createGlassUnion
     CatalogDestination.AdaptiveLuminanceGlass -> ::createAdaptiveLuminanceGlass
     CatalogDestination.ProgressiveBlur -> ::createProgressiveBlur
     CatalogDestination.ScrollContainer -> ::createScrollContainer

@@ -78,6 +78,9 @@ fun createHome(activity: MainActivity): View {
     item(CatalogDestination.ScrollContainer, "Scroll container")
     item(CatalogDestination.LazyScrollContainer, "Lazy scroll container")
 
+    subtitle("Not in the original")
+    item(CatalogDestination.GlassUnion, "Glass union")
+
     column.addView(list, linearParams(MATCH, WRAP))
     scroll.addView(column)
     // systemBarsPadding().displayCutoutPadding() inside verticalScroll.
