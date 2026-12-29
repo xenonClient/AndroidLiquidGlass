@@ -2,8 +2,10 @@ package io.github.xenonclient.liquidglass
 
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
+import androidx.annotation.RequiresApi
 import io.github.xenonclient.liquidglass.internal.LayerBackdropApi29
 import io.github.xenonclient.liquidglass.internal.SourceNodes
 import io.github.xenonclient.liquidglass.internal.isRenderNodeSupported
@@ -88,6 +90,7 @@ class BackdropSourceDelegate(private val host: ViewGroup) {
         override fun cycleMessage(glass: View): String = "The ground of $host holds no view, so $glass cannot make a cycle."
     })
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun recordGround(nodes: SourceNodes) {
         nodes.recordGround(host.width, host.height) { canvas ->
             val drawGround = { host.background?.draw(canvas) ?: Unit }
