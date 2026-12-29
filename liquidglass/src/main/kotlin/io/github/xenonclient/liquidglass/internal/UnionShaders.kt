@@ -14,7 +14,7 @@
    limitations under the License.
 
    Modified: derived from Shaders.kt. The shape is several rounded rectangles merged by a smooth
-   minimum instead of one, and divisions by a zero length are guarded.
+   minimum instead of one, divisions by a zero length are guarded, and a tint shader is added.
    For one pane the results are the ones of the shaders in Shaders.kt.
  */
 
@@ -247,6 +247,37 @@ half4 main(float2 coord) {
     return half4(t, t, t, 1.0) * half(intensity);
 }"""
 
+/**
+ * The panes' tints, mixed over the same stretch as the distances. The weight itself is no use for
+ * a color: it is level in the middle and steepest at the ends, which shows as two edges.
+ */
+internal val UnionTintShaderString: String = buildString {
+    // A uniform per pane instead of an array: `setColorUniform` takes one color.
+    for (i in 0 until MAX_PANES) appendLine("layout(color) uniform half4 tint$i;")
+    append(PaneSDF)
+    appendLine()
+    appendLine("half4 tintOf(int i) {")
+    for (i in 0 until MAX_PANES - 1) appendLine("    if (i == $i) return tint$i;")
+    appendLine("    return tint${MAX_PANES - 1};")
+    appendLine("}")
+    append(
+        """
+half4 main(float2 coord) {
+    float sd = 1000000.0;
+    half4 color = half4(0.0);
+    for (int i = 0; i < $MAX_PANES; i++) {
+        if (i >= paneCount) break;
+        float paneSd = sdPane(coord - paneRects[i].xy, paneRects[i].zw, paneCorners[i].x);
+        float share = smoothstep(-1.0, 1.0, (sd - paneSd) / max(paneCorners[i].y, 0.01));
+        sd = mergePane(sd, paneSd, paneCorners[i].y).x;
+        half4 tint = tintOf(i);
+        color = mix(color, half4(tint.rgb * tint.a, tint.a), half(share));
+    }
+    return color;
+}"""
+    )
+}
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal object UnionShadersApi33 {
 
@@ -256,4 +287,10 @@ internal object UnionShadersApi33 {
         shader.setFloatUniform("paneRects", field.rects)
         shader.setFloatUniform("paneCorners", field.corners)
     }
+
+    fun setTints(shader: RuntimeShader, field: PaneField) {
+        for (i in 0 until MAX_PANES) shader.setColorUniform(TintNames[i], field.tints[i])
+    }
+
+    private val TintNames = Array(MAX_PANES) { "tint$it" }
 }

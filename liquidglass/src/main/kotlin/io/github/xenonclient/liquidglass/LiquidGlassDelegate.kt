@@ -9,6 +9,7 @@ import io.github.xenonclient.liquidglass.highlight.Highlight
 import io.github.xenonclient.liquidglass.internal.Decorations
 import io.github.xenonclient.liquidglass.internal.GlassEffectApi31
 import io.github.xenonclient.liquidglass.internal.GlassNodes
+import io.github.xenonclient.liquidglass.internal.PaneTints
 import io.github.xenonclient.liquidglass.internal.clipOutline
 import io.github.xenonclient.liquidglass.internal.isRenderEffectSupported
 import io.github.xenonclient.liquidglass.internal.isRenderNodeSupported
@@ -36,8 +37,8 @@ import io.github.xenonclient.liquidglass.shapes.resolveShapeOutline
  * Drawing order, bottom to top:
  * 1. [shadow], outside the shape.
  * 2. Clipped to [shape]: [onDrawBehind], the backdrop with [effects] applied ([onDrawBackdrop]
- *    wraps it), [onDrawSurface], the host's own drawing (background, content, children),
- *    [onDrawFront].
+ *    wraps it), the tints of a [GlassUnion]'s panes, [onDrawSurface], the host's own drawing
+ *    (background, content, children), [onDrawFront].
  * 3. The host's foreground, clipped to [shape].
  * 4. [highlight].
  * 5. [innerShadow].
@@ -178,6 +179,7 @@ class LiquidGlassDelegate(private val host: View) {
 
     private val nodes: GlassNodes? = if (isRenderNodeSupported()) GlassNodes() else null
     private var decorations: Decorations? = null
+    private var paneTints: PaneTints? = null
 
     private val outline = ShapeOutline()
     private var outlineDirty = true
@@ -248,7 +250,7 @@ class LiquidGlassDelegate(private val host: View) {
 
     /**
      * What this glass draws, without the host's own drawing: [onDrawBehind], the backdrop with
-     * effects, [onDrawSurface] and [onDrawFront], unclipped. Use it as another glass's [backdrop]
+     * effects, a [GlassUnion]'s tints, [onDrawSurface] and [onDrawFront], unclipped. Use it as another glass's [backdrop]
      * to stack glass on glass. The original's `exportedBackdrop`.
      *
      * The glass records it from the first time a glass draws it. Because it does not contain the
@@ -306,6 +308,7 @@ class LiquidGlassDelegate(private val host: View) {
             decorations?.discard()
             decorations?.reset()
         }
+        paneTints?.reset()
         effectScope?.reset()
         effectsDirty = true
         hasRecordedTransform = false
@@ -348,6 +351,7 @@ class LiquidGlassDelegate(private val host: View) {
         nodes.recordClip(width, height, outline.path) { clipCanvas ->
             onDrawBehind?.invoke(clipCanvas)
             if (hasBackdrop) drawBackdropLayer(nodes, clipCanvas, width, height)
+            drawPaneTints(clipCanvas, width, height)
             onDrawSurface?.invoke(clipCanvas)
             isRecordingHost = true
             try {
@@ -398,6 +402,7 @@ class LiquidGlassDelegate(private val host: View) {
             if (backdrop !== EmptyBackdrop && nodes.hasEffect()) {
                 nodes.drawEffect(canvas)
             }
+            drawPaneTints(canvas, recordedWidth, recordedHeight)
             onDrawSurface?.invoke(canvas)
             onDrawFront?.invoke(canvas)
         }
@@ -445,6 +450,13 @@ class LiquidGlassDelegate(private val host: View) {
         backdropRecordCount++
     }
 
+    private fun drawPaneTints(canvas: Canvas, width: Int, height: Int) {
+        val field = (shape as? GlassUnion)?.field ?: return
+        if (!field.hasTint) return
+        val paneTints = paneTints ?: PaneTints().also { paneTints = it }
+        paneTints.draw(canvas, field, width.toFloat(), height.toFloat())
+    }
+
     private fun drawHost(canvas: Canvas, scrollX: Float, scrollY: Float, superDraw: (Canvas) -> Unit) {
         if (scrollX != 0f || scrollY != 0f) {
             val count = canvas.save()
@@ -472,6 +484,7 @@ class LiquidGlassDelegate(private val host: View) {
             canvas.clipPath(outline.path)
         }
         onDrawBehind?.invoke(canvas)
+        drawPaneTints(canvas, width, height)
         onDrawSurface?.invoke(canvas)
         drawHost(canvas, scrollX, scrollY, superDraw)
         onDrawFront?.invoke(canvas)
