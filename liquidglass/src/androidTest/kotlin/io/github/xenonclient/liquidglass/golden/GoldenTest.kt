@@ -35,6 +35,10 @@ import kotlin.math.floor
  *
  * Blur and shader rounding differ between GPUs, so goldens are kept per device model and API
  * level. On a device without goldens the test is skipped (an assumption failure), not passed.
+ *
+ * With the instrumentation argument `recordGoldens=true` nothing is compared: each case is drawn
+ * and its region written to the report directory under `goldens/<model>-api<level>/`, to be copied
+ * into `assets/`. Record from the commit whose rendering is the reference, before changing it.
  */
 @RunWith(Parameterized::class)
 class GoldenTest(private val case: ParityCase) {
@@ -52,6 +56,9 @@ class GoldenTest(private val case: ParityCase) {
         private val referenceGlass = ParityCases.byId("P01").glass!!
 
         val deviceFolder: String = "goldens/${Build.MODEL}-api${Build.VERSION.SDK_INT}"
+
+        private val isRecording: Boolean
+            get() = InstrumentationRegistry.getArguments().getString("recordGoldens") == "true"
     }
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -92,11 +99,9 @@ class GoldenTest(private val case: ParityCase) {
         }
     }
 
-    @Test
-    fun matchesTheGolden() {
-        val golden = checkNotNull(golden()) { "cannot decode ${case.id}.png" }
+    /** The part of the screen that is compared: what the case draws, widened by [MARGIN]. */
+    private fun captureRegion(): Bitmap {
         val capture = capture()
-
         val reach = drawnBounds(case.glass ?: referenceGlass, capture.density)
         val region = Rect(
             capture.contentLeft + floor(reach.left).toInt() - MARGIN,
@@ -105,9 +110,19 @@ class GoldenTest(private val case: ParityCase) {
             capture.contentTop + ceil(reach.bottom).toInt() + MARGIN
         )
         check(region.intersect(0, 0, capture.screen.width, capture.screen.height))
-        assertEquals("${case.id} region size", golden.width to golden.height, region.width() to region.height())
+        return Bitmap.createBitmap(capture.screen, region.left, region.top, region.width(), region.height())
+    }
 
-        val actual = Bitmap.createBitmap(capture.screen, region.left, region.top, region.width(), region.height())
+    @Test
+    fun matchesTheGolden() {
+        if (isRecording) {
+            GoldenReport.record(case.id, captureRegion())
+            return
+        }
+        val golden = checkNotNull(golden()) { "cannot decode ${case.id}.png" }
+        val actual = captureRegion()
+        assertEquals("${case.id} region size", golden.width to golden.height, actual.width to actual.height)
+
         val metrics = Metrics.of(golden, actual)
         GoldenReport.write(case.id, golden, actual, metrics)
 
@@ -236,6 +251,11 @@ object GoldenReport {
         save("$id-diff8x.png", diff)
         File(directory, "$id.txt").writeText("$id ${GoldenTest.deviceFolder} $metrics\n")
         android.util.Log.i("GoldenTest", "$id $metrics")
+    }
+
+    fun record(id: String, actual: Bitmap) {
+        File(directory, GoldenTest.deviceFolder).mkdirs()
+        save("${GoldenTest.deviceFolder}/$id.png", actual)
     }
 
     fun writeText(name: String, text: String) {
