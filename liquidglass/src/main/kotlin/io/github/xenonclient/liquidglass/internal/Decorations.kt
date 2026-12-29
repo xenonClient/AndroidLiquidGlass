@@ -126,6 +126,9 @@ internal class Decorations {
     private val shaders = HashMap<String, Any>()
     private var innerShadowRadius = Float.NaN
 
+    /** A [UnionDecorations], once a union was drawn. Untyped: its class needs API 33. */
+    private var union: Any? = null
+
     // What each node was last recorded from. The original's decoration nodes only redraw when
     // their own inputs change (shouldAutoInvalidate = false); re-recording them whenever the glass
     // moves would make HWUI re-render their layers (blurred shadows) every frame.
@@ -197,6 +200,19 @@ internal class Decorations {
         val shadowWidth = ceil(width + radius * 4f + offsetX).toInt()
         val shadowHeight = ceil(height + radius * 4f + offsetY).toInt()
 
+        val field = outline.mergingField
+        if (field != null && isRuntimeShaderSupported()) {
+            recordCount++
+            node.setPosition(0, 0, shadowWidth, shadowHeight)
+            val recording = node.beginRecording(shadowWidth, shadowHeight)
+            try {
+                obtainUnion().drawShadow(recording, shadow, field, radius, offsetX, offsetY, width, height)
+            } finally {
+                node.endRecording()
+            }
+            return
+        }
+
         shadowPaint.color = shadow.color
         shadowPaint.maskFilter = if (radius > 0f) BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL) else null
 
@@ -244,22 +260,30 @@ internal class Decorations {
         val safeWidth = ceil(width).toInt() + 2
         val safeHeight = ceil(height).toInt() + 2
 
-        configureHighlightPaint(highlight, width, height, density)
+        val field = outline.mergingField
+        if (field == null) configureHighlightPaint(highlight, width, height, density)
 
         recordCount++
         node.setPosition(0, 0, safeWidth, safeHeight)
         val recording = node.beginRecording(safeWidth, safeHeight)
         try {
             recording.translate(1f, 1f)
-            recording.save()
-            clipOutline(recording, outline, width, height)
-            drawOutline(recording, outline, width, height, highlightPaint)
-            recording.restore()
+            if (field != null && isRuntimeShaderSupported()) {
+                obtainUnion().drawHighlight(recording, highlight, field, width, height, density)
+            } else {
+                recording.save()
+                clipOutline(recording, outline, width, height)
+                drawOutline(recording, outline, width, height, highlightPaint)
+                recording.restore()
+            }
             recording.translate(-1f, -1f)
         } finally {
             node.endRecording()
         }
     }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun obtainUnion(): UnionDecorations = union as UnionDecorations? ?: UnionDecorations().also { union = it }
 
     private fun configureHighlightPaint(highlight: Highlight, width: Float, height: Float, density: Float) {
         val paint = highlightPaint
@@ -331,10 +355,12 @@ internal class Decorations {
         shadowLayer.node.discardDisplayList()
         highlightLayer.node.discardDisplayList()
         innerShadowLayer.node.discardDisplayList()
+        if (isRuntimeShaderSupported()) (union as UnionDecorations?)?.discard()
     }
 
     fun reset() {
         shaders.clear()
+        union = null
     }
 }
 

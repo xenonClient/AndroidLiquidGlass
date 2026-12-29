@@ -163,6 +163,90 @@ $UnionRefractionLoop
     return color;
 }"""
 
+/**
+ * `edge.x` is the distance to the merged edge in pixels, `edge.yz` the direction the highlight takes
+ * its light from. That one has half the shorter side as every pane's radius, as the highlight of
+ * any other shape has it (`HighlightShadersApi33.cornerRadii`).
+ */
+private const val UnionEdge = """
+float3 edgeAt(float2 coord) {
+    float sd = 1000000.0;
+    float2 slope = float2(0.0);
+    float2 light = float2(0.0);
+    for (int i = 0; i < $MAX_PANES; i++) {
+        if (i >= paneCount) break;
+        float2 halfSize = paneRects[i].zw;
+        float2 centeredCoord = coord - paneRects[i].xy;
+        float2 merged = mergePane(sd, sdPane(centeredCoord, halfSize, paneCorners[i].x), paneCorners[i].y);
+        sd = merged.x;
+        if (merged.y > 0.0) {
+            slope = mix(slope, gradPane(centeredCoord, halfSize, paneCorners[i].x), merged.y);
+            light = mix(light, gradPane(centeredCoord, halfSize, min(halfSize.x, halfSize.y)), merged.y);
+        }
+    }
+    // Between two panes the distance changes slowly; divided by its slope it is a length again.
+    return float3(sd / max(length(slope), 0.1), unit(light));
+}
+
+float coverage(float distance) {
+    return clamp(0.5 - distance, 0.0, 1.0);
+}"""
+
+/** The merged shape filled with a color, for the shadow; with an anti-aliased edge like a path's. */
+internal const val UnionFillShaderString = """
+layout(color) uniform half4 color;
+
+$PaneSDF
+
+half4 main(float2 coord) {
+    float sd = 1000000.0;
+    for (int i = 0; i < $MAX_PANES; i++) {
+        if (i >= paneCount) break;
+        sd = mergePane(sd, sdPane(coord - paneRects[i].xy, paneRects[i].zw, paneCorners[i].x), paneCorners[i].y).x;
+    }
+    return half4(color.rgb * color.a, color.a) * half(clamp(0.5 - sd, 0.0, 1.0));
+}"""
+
+/**
+ * The highlight: the rim a stroke of `2 * rimWidth` leaves inside the edge after a Gaussian blur of
+ * `rimSigma`, which is what the other shapes draw with a path and a mask filter. `lit` is 0 for a
+ * style without a shader, 1 for `Default` and 2 for `Ambient`.
+ */
+internal const val UnionHighlightShaderString = """
+layout(color) uniform half4 color;
+uniform float angle;
+uniform float falloff;
+uniform float rimWidth;
+uniform float rimSigma;
+uniform float lit;
+
+$PaneSDF
+$UnionEdge
+
+// The share of a normal distribution below x (Abramowitz and Stegun 7.1.27).
+float normalBelow(float x) {
+    float z = abs(x) * 0.70710678;
+    float p = 1.0 + z * (0.278393 + z * (0.230389 + z * (0.000972 + z * 0.078108)));
+    float tail = 0.5 / (p * p * p * p);
+    return x < 0.0 ? tail : 1.0 - tail;
+}
+
+half4 main(float2 coord) {
+    float3 edge = edgeAt(coord);
+    float rim = normalBelow((rimWidth - edge.x) / rimSigma) - normalBelow((-rimWidth - edge.x) / rimSigma);
+    rim *= coverage(edge.x);
+    if (lit == 0.0) {
+        return color * half(rim);
+    }
+    float d = dot(edge.yz, float2(cos(angle), sin(angle)));
+    float intensity = pow(abs(d), falloff) * rim;
+    if (lit == 1.0) {
+        return color * half(intensity);
+    }
+    float t = step(0.0, d);
+    return half4(t, t, t, 1.0) * half(intensity);
+}"""
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal object UnionShadersApi33 {
 
