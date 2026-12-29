@@ -6,10 +6,14 @@ import androidx.annotation.FloatRange
 import androidx.annotation.RequiresApi
 import io.github.xenonclient.liquidglass.BackdropEffectScope
 import io.github.xenonclient.liquidglass.Dp
+import io.github.xenonclient.liquidglass.internal.PaneField
 import io.github.xenonclient.liquidglass.internal.RoundedRectRefractionShaderString
 import io.github.xenonclient.liquidglass.internal.RoundedRectRefractionWithDispersionShaderString
 import io.github.xenonclient.liquidglass.internal.RuntimeShadersApi33
+import io.github.xenonclient.liquidglass.internal.UnionRefractionShaderString
+import io.github.xenonclient.liquidglass.internal.UnionShadersApi33
 import io.github.xenonclient.liquidglass.internal.isRuntimeShaderSupported
+import io.github.xenonclient.liquidglass.shapes.GlassUnion
 
 /**
  * Bends the backdrop near the glass edge, like the rim of a lens. [refractionHeight] is how far in
@@ -17,7 +21,7 @@ import io.github.xenonclient.liquidglass.internal.isRuntimeShaderSupported
  * Does nothing below API 33 or when either value is not positive.
  *
  * The bending follows the corners from `shape.cornerRadii(...)` with circular corners, even when
- * the clip uses continuous corners.
+ * the clip uses continuous corners. In a [GlassUnion] it follows the merged edge.
  *
  * @throws UnsupportedOperationException if the shape has no corner radii (a path-only shape).
  */
@@ -32,6 +36,21 @@ fun BackdropEffectScope.lens(
 
     if (padding > 0f) {
         padding = (padding - refractionHeight).coerceAtLeastFast(0f)
+    }
+
+    val shape = shape
+    if (shape is GlassUnion) {
+        effect(
+            LensApi33.unionRefractionEffect(
+                scope = this,
+                field = shape.field,
+                refractionHeight = refractionHeight,
+                refractionAmount = refractionAmount,
+                depthEffect = depthEffect,
+                chromaticAberration = chromaticAberration
+            )
+        )
+        return
     }
 
     val cornerRadii = shape.cornerRadii(width, height, density, layoutDirection)
@@ -95,6 +114,26 @@ private object LensApi33 {
             if (chromaticAberration) {
                 setFloatUniform("chromaticAberration", 1f)
             }
+        }
+        RuntimeShadersApi33.effect(shader, "content")
+    }
+
+    fun unionRefractionEffect(
+        scope: BackdropEffectScope,
+        field: PaneField,
+        refractionHeight: Float,
+        refractionAmount: Float,
+        depthEffect: Boolean,
+        chromaticAberration: Boolean
+    ): RenderEffect = with(scope) {
+        val shader = obtainRuntimeShader("UnionRefraction", UnionRefractionShaderString)
+        shader.apply {
+            UnionShadersApi33.setPanes(this, field)
+            setFloatUniform("offset", -padding, -padding)
+            setFloatUniform("refractionHeight", refractionHeight)
+            setFloatUniform("refractionAmount", -refractionAmount)
+            setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
+            setFloatUniform("chromaticAberration", if (chromaticAberration) 1f else 0f)
         }
         RuntimeShadersApi33.effect(shader, "content")
     }
