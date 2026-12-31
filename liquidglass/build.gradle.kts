@@ -3,13 +3,15 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     // AGP 9 compiles Kotlin itself; there is no separate Kotlin plugin.
     alias(libs.plugins.android.library)
-    `maven-publish`
+    // Published to Maven Central. The coordinates and the POM are in gradle.properties: the root's for
+    // what the repository shares, this module's for the artifact id, name and description.
+    alias(libs.plugins.maven.publish)
 }
 
-// The coordinates consumers use. With includeBuild, Gradle substitutes this project for
-// social.xenon.oss:liquidglass only if group and project name match.
-group = "social.xenon.oss"
-version = "0.1.0"
+// The publish plugin reads GROUP for the publication only and leaves the project's group alone. With
+// includeBuild, Gradle substitutes this project for social.xenon.oss:liquidglass only if the
+// project's own group and name match.
+group = property("GROUP").toString()
 
 android {
     namespace = "social.xenon.oss.liquidglass"
@@ -31,37 +33,11 @@ android {
         error += "NewApi"
         abortOnError = true
     }
-
-    publishing {
-        singleVariant("release") {
-            withSourcesJar()
-        }
-    }
 }
 
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_11
-    }
-}
-
-// Local publishing only (publishToMavenLocal). Signing and Maven Central are not set up yet.
-publishing {
-    publications {
-        register<MavenPublication>("release") {
-            artifactId = "liquidglass"
-            afterEvaluate { from(components["release"]) }
-            pom {
-                name = "liquidglass"
-                description = "Liquid glass effects for Android views, rendered from RenderNode-captured backdrops."
-                licenses {
-                    license {
-                        name = "The Apache License, Version 2.0"
-                        url = "https://www.apache.org/licenses/LICENSE-2.0.txt"
-                    }
-                }
-            }
-        }
     }
 }
 

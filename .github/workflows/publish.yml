@@ -1,0 +1,57 @@
+# Publishes social.xenon.oss:liquidglass (AAR) to Maven Central when a version tag is pushed.
+#
+# The version is the tag itself. Upload stops at VALIDATED (mavenCentralAutomaticPublishing=false in
+# gradle.properties); the release becomes public only after "Publish" is pressed in the Central Portal.
+# Setup and required secrets: docs/RELEASING.md.
+name: Publish
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check tag format
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "::error::Tag '$TAG' is not a semver version (x.y.z or x.y.z-suffix)."
+            exit 1
+          fi
+
+      # Matches the daemon toolchain in gradle/gradle-daemon-jvm.properties (vendor and version),
+      # so Gradle does not have to download another JDK.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: jetbrains
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Host JVM tests, and lint: NewApi is the only guard for the API levels no device has run.
+      # Instrumented tests (rendering, goldens) need a device and are not run here.
+      - name: Test
+        run: ./gradlew :liquidglass:testDebugUnitTest :liquidglass:lintRelease
+
+      - name: Publish to Maven Central
+        env:
+          VERSION: ${{ github.ref_name }}
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew :liquidglass:publishToMavenCentral -PVERSION_NAME="$VERSION" --no-configuration-cache

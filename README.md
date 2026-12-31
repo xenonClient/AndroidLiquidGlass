@@ -25,15 +25,11 @@ golden images (see [Tests](#tests)).
 
 ## Installation
 
-The library is not on a public repository yet. Publish it to your local Maven repository:
-
-```sh
-./gradlew :liquidglass:publishToMavenLocal
-```
+The library is on Maven Central:
 
 ```kotlin
 repositories {
-    mavenLocal()
+    mavenCentral()
 }
 
 dependencies {
@@ -45,7 +41,11 @@ It depends on `androidx.annotation` and the Kotlin standard library only. `minSd
 [API levels](#api-levels) for what is drawn on each level.
 
 You can also use it from source with `includeBuild`; the project's group and name match the
-coordinates above, so Gradle substitutes the project for the dependency.
+coordinates above, so Gradle substitutes the project for the dependency. To publish a local build to
+your own Maven repository, run `./gradlew :liquidglass:publishToMavenLocal`; its version is
+`0.0.0-SNAPSHOT`.
+
+How a version is released: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Usage
 
