@@ -4,7 +4,7 @@
 #   scripts/catalog-compare.sh [--view-only] [state ...]
 #
 # Without arguments every state below is captured. Output: build/reports/catalog/<state>.png
-# (left: com.kyant.backdrop.catalog, right: io.github.xenonclient.liquidglass.catalog) and one
+# (left: com.kyant.backdrop.catalog, right: social.xenon.oss.liquidglass.catalog) and one
 # "mean(d)" line per state, computed by ImageMagick over the whole screen. There is no pass
 # threshold: text rendering differs between BasicText and TextView. Look at the images.
 #
@@ -29,7 +29,7 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/build/reports/catalog"
 ORIGINAL=com.kyant.backdrop.catalog
-VIEW=io.github.xenonclient.liquidglass.catalog
+VIEW=social.xenon.oss.liquidglass.catalog
 VIEW_ONLY=0
 PERF=0
 if [ "$1" = "--view-only" ]; then VIEW_ONLY=1; shift; fi

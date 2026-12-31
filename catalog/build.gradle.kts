@@ -7,12 +7,12 @@ plugins {
 }
 
 android {
-    namespace = "io.github.xenonclient.liquidglass.catalog"
+    namespace = "social.xenon.oss.liquidglass.catalog"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "io.github.xenonclient.liquidglass.catalog"
+        applicationId = "social.xenon.oss.liquidglass.catalog"
         minSdk = 23
         targetSdk = 37
         versionCode = 1

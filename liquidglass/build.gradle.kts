@@ -7,12 +7,12 @@ plugins {
 }
 
 // The coordinates consumers use. With includeBuild, Gradle substitutes this project for
-// io.github.xenonclient:liquidglass only if group and project name match.
-group = "io.github.xenonclient"
+// social.xenon.oss:liquidglass only if group and project name match.
+group = "social.xenon.oss"
 version = "0.1.0"
 
 android {
-    namespace = "io.github.xenonclient.liquidglass"
+    namespace = "social.xenon.oss.liquidglass"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
 

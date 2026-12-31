@@ -13,7 +13,7 @@ What changed:
 
 - The Compose Multiplatform implementation was replaced by an Android View implementation.
   There is no Compose API, and the iOS, desktop and web targets are gone.
-- The package is `io.github.xenonclient.liquidglass` instead of `com.kyant.backdrop`.
+- The package is `social.xenon.oss.liquidglass` instead of `com.kyant.backdrop`.
 - The backdrop is captured with `RenderNode`s directly instead of Compose `GraphicsLayer`s.
   A source view group records its content into a node; each glass draws that node, moved to
   where the glass is, under a `RenderEffect`.
@@ -37,7 +37,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.xenonclient:liquidglass:0.1.0")
+    implementation("social.xenon.oss:liquidglass:0.1.0")
 }
 ```
 
@@ -266,7 +266,7 @@ The app is called "Liquid Glass Catalog". Pass `--es destination <Name>` to open
 directly, for example:
 
 ```sh
-adb shell am start -n io.github.xenonclient.liquidglass.catalog/.MainActivity --es destination ControlCenter
+adb shell am start -n social.xenon.oss.liquidglass.catalog/.MainActivity --es destination ControlCenter
 ```
 
 ## Tests

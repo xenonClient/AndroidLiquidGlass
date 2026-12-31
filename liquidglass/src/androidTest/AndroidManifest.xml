@@ -2,11 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
-            android:name="io.github.xenonclient.liquidglass.TestActivity"
+            android:name="social.xenon.oss.liquidglass.TestActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
         <activity
-            android:name="io.github.xenonclient.liquidglass.golden.GoldenActivity"
+            android:name="social.xenon.oss.liquidglass.golden.GoldenActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
     </application>
